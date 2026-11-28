@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.9.7](https://github.com/korbutds/wsg/compare/v0.9.6...v0.9.7) (2026-11-28)
+
+
+### Bug Fixes
+
+* report rollback none when a failed run changed nothing ([#16](https://github.com/korbutds/wsg/issues/16)) ([fc687d4](https://github.com/korbutds/wsg/commit/fc687d452fe7386eaffd089134c20aae575b0979))
+
 ## [0.9.6](https://github.com/korbutds/wsg/compare/v0.9.5...v0.9.6) (2026-11-28)
 
 
