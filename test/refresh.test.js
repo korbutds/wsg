@@ -1,8 +1,9 @@
 'use strict';
 
 // wsg refresh as one transaction: a write that fails puts back what it wrote already and answers
-// step_failed (exit 1), not invalid_input. Every command runs in a child process with its own HOME,
-// WS_ROOT and config. Nothing here needs git, the network or a real agent.
+// step_failed (exit 1), not invalid_input. A first write that fails changed nothing: rollback none.
+// Every command runs in a child process with its own HOME, WS_ROOT and config. Nothing here needs
+// git, the network or a real agent.
 
 const assert = require('node:assert');
 const fs = require('node:fs');
@@ -154,6 +155,89 @@ process.on('exit', () => {
     it('plain: exit 2, nothing written', () => {
       assert.strictEqual(p.code, 2, p.all);
       assert.strictEqual(read(agents), broken.agents);
+    });
+  }
+
+  console.log('wsg refresh: the very first write fails, nothing changed');
+  if (process.getuid && process.getuid() === 0) skip('as root a read-only file is still writable');
+  else {
+    breakBoth();
+    fs.chmodSync(agents, 0o444);
+    let r;
+    let p;
+    try {
+      r = json(['refresh', '--ws', cart]);
+      p = wsg(['refresh', '--ws', cart]);
+    } finally { fs.chmodSync(agents, 0o644); }
+    it('--json: step_failed, exit 1, rollback none', () => {
+      assert.strictEqual(r.code, 1, r.all);
+      assert.ok(r.doc, r.all);
+      assert.strictEqual(r.doc.error.code, 'step_failed');
+      assert.strictEqual(r.doc.error.rollback, 'none');
+      assert.deepStrictEqual(r.doc.error.kept, []);
+      assert.match(r.doc.error.message, /AGENTS\.md/);
+      assert.doesNotMatch(r.err, /Rolling back|Rollback complete/);
+    });
+    it('plain: exit 1, no rollback said', () => {
+      assert.strictEqual(p.code, 1, p.all);
+      assert.doesNotMatch(p.err, /Rolling back|Rollback complete/);
+    });
+    it('nothing written', () => {
+      assert.strictEqual(read(agents), broken.agents);
+      assert.strictEqual(read(readme), broken.readme);
+    });
+
+    // A writable file in a directory that is not: the write fails at its temporary file, after the
+    // journal has recorded the path. The path is as it was, so that is nothing changed too.
+    fs.chmodSync(cart, 0o555);
+    let d;
+    try { d = json(['refresh', '--ws', cart]); } finally { fs.chmodSync(cart, 0o755); }
+    it('read-only directory: step_failed, exit 1, rollback none', () => {
+      assert.strictEqual(d.code, 1, d.all);
+      assert.ok(d.doc, d.all);
+      assert.strictEqual(d.doc.error.code, 'step_failed');
+      assert.strictEqual(d.doc.error.rollback, 'none');
+      assert.doesNotMatch(d.err, /Rolling back|Rollback complete/);
+      assert.strictEqual(read(agents), broken.agents);
+    });
+  }
+
+  console.log('wsg status: the state that cannot be written, nothing changed');
+  if (process.getuid && process.getuid() === 0) skip('as root a read-only file is still writable');
+  else {
+    const state = path.join(cart, '.claude', 'wsg.json');
+    const before = read(state);
+    fs.chmodSync(state, 0o444);
+    let r;
+    try { r = json(['status', cart, 'review']); } finally { fs.chmodSync(state, 0o644); }
+    it('--json: step_failed, exit 1, rollback none, the state as it was', () => {
+      assert.strictEqual(r.code, 1, r.all);
+      assert.ok(r.doc, r.all);
+      assert.strictEqual(r.doc.error.code, 'step_failed');
+      assert.strictEqual(r.doc.error.rollback, 'none');
+      assert.doesNotMatch(r.err, /Rolling back|Rollback complete/);
+      assert.strictEqual(read(state), before);
+    });
+  }
+
+  console.log('wsg archive: the very first write fails, still step_failed');
+  if (process.getuid && process.getuid() === 0) skip('as root a read-only file is still writable');
+  else {
+    // Every file the archive would write is read-only, so whichever comes first fails.
+    const state = path.join(cart, '.claude', 'wsg.json');
+    const files = [cart, path.join(cart, '.claude')].flatMap((d) => fs.readdirSync(d, { withFileTypes: true })
+      .filter((e) => e.isFile()).map((e) => path.join(d, e.name)));
+    const before = read(state);
+    for (const f of files) fs.chmodSync(f, 0o444);
+    let r;
+    try { r = json(['archive', cart]); } finally { for (const f of files) fs.chmodSync(f, 0o644); }
+    it('--json: step_failed, exit 1 (not invalid_input), rollback none, the state as it was', () => {
+      assert.strictEqual(r.code, 1, r.all);
+      assert.ok(r.doc, r.all);
+      assert.strictEqual(r.doc.error.code, 'step_failed');
+      assert.strictEqual(r.doc.error.rollback, 'none');
+      assert.doesNotMatch(r.err, /Rolling back|Rollback complete/);
+      assert.strictEqual(read(state), before);
     });
   }
 
