@@ -298,16 +298,18 @@ const RESULT_KEYS = ['workspace', 'task', 'epic', 'description', 'previous', 'ch
     fs.unlinkSync(payFile);
     fs.writeFileSync(payFile, 'Kept.\n');
 
-    // A write that fails rolls back: the task's directory without write permission.
+    // A write that fails: the task's directory without write permission. It fails before anything
+    // changed, so there is nothing to roll back.
     if (process.getuid && process.getuid() === 0) skip('as root a directory without write permission is still writable');
     else {
       fs.chmodSync(pay, 0o555);
       let r;
       try { r = json(['describe', 'shop/pay', '--text', 'New.']); } finally { fs.chmodSync(pay, 0o755); }
-      it('a write that fails: step_failed, exit 1, the file as it was', () => {
+      it('a write that fails: step_failed, exit 1, rollback none, the file as it was', () => {
         assert.strictEqual(r.code, 1, r.all);
         assert.strictEqual(r.doc.error.code, 'step_failed');
-        assert.strictEqual(r.doc.error.rollback, 'done');
+        assert.strictEqual(r.doc.error.rollback, 'none');
+        assert.doesNotMatch(r.err, /Rolling back|Rollback complete/);
         assert.strictEqual(read(payFile), 'Kept.\n');
       });
     }
