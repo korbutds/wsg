@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.9.8](https://github.com/korbutds/wsg/compare/v0.9.7...v0.9.8) (2026-11-30)
+
+
+### Bug Fixes
+
+* fetch only the branches a task needs, with a 120s limit ([#18](https://github.com/korbutds/wsg/issues/18)) ([04bedcc](https://github.com/korbutds/wsg/commit/04bedccba710e935a12ebbce3b865807839f2fb9))
+
 ## [0.9.7](https://github.com/korbutds/wsg/compare/v0.9.6...v0.9.7) (2026-11-28)
 
 
