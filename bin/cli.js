@@ -201,6 +201,26 @@ function targetWs(given) {
 // A source as --json gives it (add, new, list): lib/json.js.
 const { sourceResult } = J;
 
+// The text under a ticket's item in "## Other tasks" of an epic's tasks.md (lib/reorder.js draftOf),
+// found by its key: the one parsed from --ticket, or one it starts with (#12). '' when the file, the
+// section, the item or its text is missing.
+function ticketDraft(epicWs, raw, key) {
+  const R = lib('reorder');
+  let text;
+  try {
+    text = lib('generate').readOwned(epicWs, 'tasks.md');
+  } catch {
+    return '';
+  }
+  if (typeof text !== 'string') return '';
+  const given = String(raw || '').trim();
+  const keys = [key, R.keyOf(given), /^\d+$/.test(given) ? `#${given}` : null].filter(Boolean);
+  if (!keys.length) return '';
+  const sec = R.trackerSection(text);
+  const item = sec.items.find((x) => x.key && keys.some((k) => R.sameKey(k, x.key)));
+  return item ? R.draftOf(sec, item) : '';
+}
+
 async function cmdNew(args) {
   const { flags, pos } = parse(args, FLAGS.new, 1);
   if (!pos[0]) invalid(t('cli.newSlug'));
@@ -274,6 +294,12 @@ async function cmdNew(args) {
     ...(description !== null ? { description } : {}),
   };
   const generate = lib('generate');
+  // The ticket's draft in the epic's tasks.md, the text under its item in "## Other tasks": copied
+  // into the task's notes.md. None there is no error.
+  if (epicWs && flags['--ticket'] !== undefined) {
+    const draft = ticketDraft(epicWs, flags['--ticket'], generate.ticketKey(meta));
+    if (draft) meta.draft = draft;
+  }
   const json = J.active();
   const errors = [];
   let planned = null;
@@ -1517,6 +1543,83 @@ async function cmdReorder(args) {
   return 0;
 }
 
+// `wsg hide <KEY>`: lib/hide.js. The epic as wsg reorder finds it: --ws, else the one you are in, or
+// the epic of the task you are in. Planned with nothing touched, then tasks.md written in one
+// transaction under the epic's lock; a refused plan is the same document with --dry-run and without.
+async function cmdHide(args) {
+  const { flags, pos } = parse(args, FLAGS.hide, 1);
+  if (pos[0] === undefined || pos[0] === '') invalid(t('hide.needKey'));
+  const found = targetWs(flags['--ws']);
+  if (!found) invalid(t('cli.notInWorkspace'));
+  if (found.legacy) invalid(t('cli.legacyWorkspace', { ws: found.ws }));
+  const W = lib('workspace');
+  const H = lib('hide');
+  const ui = lib('ui');
+  const read = (dir) => {
+    try {
+      return W.readState(dir);
+    } catch (e) {
+      return invalid(e.message);
+    }
+  };
+  let ws = fs.realpathSync(found.ws);
+  const st = read(ws);
+  if (st.kind === 'task' && st.epic) {
+    ws = W.epicOf(ws, st);
+    try {
+      W.epicState(ws);
+    } catch (e) {
+      invalid(e.message);
+    }
+  } else if (st.kind !== 'epic') invalid(t('hide.epicOnly', { ws, kind: st.kind }));
+  currentWs = ws;
+  const dryRun = !!flags['--dry-run'];
+  if (!dryRun) lock(ws);
+  const state = read(ws);
+  const plan = H.planHide(ws, state, pos[0]);
+  const json = J.active();
+  const file = path.join(ws, 'tasks.md');
+  const result = (done = null) => ({
+    workspace: ws,
+    key: plan.key,
+    removed: plan.removed,
+    commentAdded: plan.commentAdded,
+    changed: plan.changed,
+    tasksMdUpdated: done ? done.tasksMdUpdated : plan.tasksMdUpdated,
+  });
+  if (json && plan.errors.length) return J.fail('invalid_input', plan.errors[0], { details: plan.errors, result: result(), warnings: plan.warnings });
+  if (dryRun && json) return J.succeed(result(), { warnings: plan.warnings });
+  if (dryRun) {
+    process.stdout.write(`${JSON.stringify({ ...result(), errors: plan.errors, warnings: plan.warnings }, null, 2)}\n`);
+    return plan.errors.length ? INVALID : 0;
+  }
+  if (plan.errors.length) {
+    for (const e of plan.errors) process.stderr.write(`wsg: ${e}\n`);
+    return INVALID;
+  }
+  if (!plan.changed) {
+    if (json) return J.succeed(result(), { warnings: plan.warnings });
+    ui.ok(t('hide.same', { key: plan.key }));
+    return 0;
+  }
+  let done;
+  try {
+    done = await H.applyHide(ws, plan);
+  } catch (e) {
+    if (e && e.name === 'Interrupted') {
+      if (json) return J.fail('interrupted', cancelled(e), { ...J.rollbackOf(e, ws), warnings: plan.warnings });
+      process.stderr.write(`${cancelled(e)}\n`);
+      return 130;
+    }
+    // A write that failed: put back as far as it went (guarded() in lib/generate.js).
+    if (json && e && e.rollback) return J.fail('step_failed', String(e.message), { ...J.rollbackOf(e, ws), warnings: plan.warnings });
+    throw e;
+  }
+  if (json) return J.succeed(result(done), { warnings: plan.warnings });
+  ui.head(t(plan.commentAdded ? 'hide.hidden' : 'hide.removedOnly', { key: plan.key, file }));
+  return 0;
+}
+
 // `wsg move <task> (--epic E [--new-epic] [--title T] | --out)`: lib/move.js. The task named (a slug,
 // <epic>/<task> or a path), the one --ws names, else the one you are in. Planned with nothing touched
 // under the locks — the epics' first, in the order of their paths, then the task's — then applied in
@@ -2163,6 +2266,7 @@ const COMMANDS = {
   archive: cmdArchive,
   unarchive: cmdUnarchive,
   reorder: cmdReorder,
+  hide: cmdHide,
   move: cmdMove,
   promote: cmdPromote,
   'install-skills': cmdInstallSkills,

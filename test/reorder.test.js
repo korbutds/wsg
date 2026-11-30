@@ -243,10 +243,10 @@ const epicWith = (slug, tasks) => {
     const listedMall = listed('mall');
     it('wsg list --json: trackerTasks in section order, the key as id', () => {
       assert.deepStrictEqual(listedMall.trackerTasks, [
-        { id: 'ACME-1', text: 'ACME-1 first — open, ann' },
-        { id: 'ACME-2', text: '[ ] **ACME-2** second — review' },
-        { id: 'ACME-3', text: 'ACME-3 third' },
-        { id: '#44', text: '#44 an issue number' },
+        { id: 'ACME-1', text: 'ACME-1 first — open, ann', draft: '- a note under the first\nmore of it' },
+        { id: 'ACME-2', text: '[ ] **ACME-2** second — review', draft: '' },
+        { id: 'ACME-3', text: 'ACME-3 third', draft: '```\n- ACME-9 inside a fence, no item\n```' },
+        { id: '#44', text: '#44 an issue number', draft: '' },
       ]);
     });
     it('trackerTasks is [] for anything but an epic', () => assert.deepStrictEqual(listedMall.tasks[0].trackerTasks, []));
@@ -329,7 +329,7 @@ const epicWith = (slug, tasks) => {
       const x = refused(['reorder', 'ACME-2', '--to', '1'], /tasks\.md, line \d+: an item under "## Other tasks" without a tracker key at its start/);
       assert.ok(x.doc.result && x.doc.result.changed === false);
     });
-    it('wsg list gives it with id null', () => assert.deepStrictEqual(listed('mall').trackerTasks[1], { id: null, text: 'just a line without a key' }));
+    it('wsg list gives it with id null', () => assert.deepStrictEqual(listed('mall').trackerTasks[1], { id: null, text: 'just a line without a key', draft: '' }));
     withSection('- ACME-1 one\n- ACME-2 two\n- ACME-1 again\n');
     it('the same key twice: refused', () => refused(['reorder', 'ACME-2', '--to', '1'], /line \d+: ACME-1 is listed twice under "## Other tasks"/));
     withSection('| Key | Summary |\n|---|---|\n| ACME-1 | one |\n');
@@ -480,6 +480,87 @@ const epicWith = (slug, tasks) => {
       const y = json(['reorder', 'Soup_Old', '--to', '1', '--ws', 'deli']);
       assert.strictEqual(y.code, 2, y.all);
       assert.match(y.doc.error.message, /Soup_Old: its directory name is no slug/);
+    });
+  }
+
+  console.log('\ntracker drafts and hidden keys');
+  {
+    const ep = epicWith('bazaar', ['stall']);
+    const tasksMd = path.join(ep, 'tasks.md');
+    const head = read(tasksMd).slice(0, read(tasksMd).indexOf('## Other tasks'));
+    const set = (body) => write(tasksMd, `${head}${body}`);
+    const drafts = () => listed('bazaar').trackerTasks;
+    set([
+      '## Other tasks (synced 2026-11-30 via tracker)',
+      '',
+      '- ACME-1 checkout — open',
+      '  https://tracker.example/ACME-1',
+      '  The cart total is wrong',
+      '    when a coupon is applied.',
+      '',
+      '  Second paragraph.',
+      '',
+      '',
+      '- ACME-2 search — open',
+      '- ACME-3 shop page — review',
+      '    https://tracker.example/ACME-3   ',
+      '',
+      '## Decisions',
+      '',
+    ].join('\n'));
+    it('draft: the sub-lines without their common indent, blank lines inside kept, at the end dropped', () => {
+      assert.deepStrictEqual(drafts(), [
+        { id: 'ACME-1', text: 'ACME-1 checkout — open', draft: 'https://tracker.example/ACME-1\nThe cart total is wrong\n  when a coupon is applied.\n\nSecond paragraph.' },
+        { id: 'ACME-2', text: 'ACME-2 search — open', draft: '' },
+        { id: 'ACME-3', text: 'ACME-3 shop page — review', draft: 'https://tracker.example/ACME-3' },
+      ]);
+    });
+    it('trackerTasks: the same from the text', () =>
+      assert.deepStrictEqual(R.trackerTasks(read(tasksMd)).map((x) => x.draft), drafts().map((x) => x.draft)));
+    set('## Other tasks\r\n\r\n- ACME-1 one\r\n  https://tracker.example/ACME-1\r\n  line two\r\n- ACME-2 two\r\n');
+    it('CRLF: the draft is joined by \\n, no \\r left', () =>
+      assert.deepStrictEqual(drafts().map((x) => x.draft), ['https://tracker.example/ACME-1\nline two', '']));
+    set([
+      '## Other tasks',
+      '',
+      '- ACME-1 one',
+      '  https://tracker.example/ACME-1',
+      '- ACME-2 two, put back by a sync',
+      '  https://tracker.example/ACME-2',
+      '- ACME-3 three',
+      '<!-- hidden: acme-2 -->',
+      '<!-- hidden: #7 -->',
+      '',
+    ].join('\n'));
+    it('a hidden key is left out of the list, in any case; the rest keep their drafts', () => {
+      assert.deepStrictEqual(drafts().map((x) => x.id), ['ACME-1', 'ACME-3']);
+      assert.strictEqual(drafts()[0].draft, 'https://tracker.example/ACME-1');
+    });
+    it('trackerSection reads the hidden comments, the items are as before', () => {
+      const sec = R.trackerSection(read(tasksMd));
+      assert.deepStrictEqual(sec.hidden.map((h) => h.key), ['acme-2', '#7']);
+      assert.deepStrictEqual(sec.items.map((x) => x.key), ['ACME-1', 'ACME-2', 'ACME-3']);
+      assert.deepStrictEqual(sec.problems, []);
+    });
+    it('reorder works with hidden comments, an item whose key is hidden moves too; the comments stay put', () => {
+      const x = json(['reorder', 'ACME-3', '--to', '1', '--ws', 'bazaar']);
+      assert.strictEqual(x.code, 0, x.all);
+      assert.deepStrictEqual(x.doc.result.order, ['ACME-3', 'ACME-1', 'ACME-2']);
+      const y = json(['reorder', 'acme-2', '--to', '1', '--ws', 'bazaar']);
+      assert.strictEqual(y.code, 0, y.all);
+      assert.ok(read(tasksMd).endsWith([
+        '## Other tasks',
+        '',
+        '- ACME-2 two, put back by a sync',
+        '  https://tracker.example/ACME-2',
+        '- ACME-3 three',
+        '- ACME-1 one',
+        '  https://tracker.example/ACME-1',
+        '<!-- hidden: acme-2 -->',
+        '<!-- hidden: #7 -->',
+        '',
+      ].join('\n')), read(tasksMd));
+      assert.deepStrictEqual(drafts().map((x2) => x2.id), ['ACME-3', 'ACME-1']);
     });
   }
 

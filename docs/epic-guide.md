@@ -24,7 +24,8 @@ and gets these rules through this guide.
 
 ## Starting a task
 
-From the epic session, when the owner asks to start work on a ticket.
+From the epic session, when the owner asks to start work on a ticket. When the owner asks to create
+several or all tasks of the epic, follow "Creating tasks from the epic" below.
 
 1. Sync first (section Syncing): a task that already exists elsewhere is not started twice.
 2. Read the ticket with any tracker MCP read tool you have; without one, ask the owner for its
@@ -104,6 +105,16 @@ make the next pieces of work as tasks of it. A task with a worktree is refused (
 links): `wsg move <task> --epic <name> --new-epic` nests it in a new epic instead. A session open in
 the folder keeps the task's instructions: tell the owner to restart it.
 
+## Creating tasks from the epic
+
+When the owner asks to create tasks from the epic (or from some of its tickets), sync first
+(Syncing), then offer both ways in one answer: drafts only — the synced `## Other tasks` list, each
+item with its link and description, and stop there — or task workspaces for the tickets the owner
+selects, each with `wsg new <slug> --epic <epic> --ticket <KEY>` as in Starting a task. Each
+`wsg new` still needs its own "ok". The ticket's draft — the sub-lines of its item — goes into the
+new task's `notes.md` under `## Ticket`. A draft the owner does not want listed is hidden with
+`wsg hide <KEY>` after "ok": local only, the issue stays in the tracker.
+
 ## Working
 
 In the task's own session.
@@ -164,13 +175,21 @@ rendered from it, and the free-text `## Status` section of `tasks.md` is a summa
 From the epic session (`/wsg-epic-sync` in Claude Code), and as step 1 of Starting a task.
 
 1. With any tracker MCP read tool, read the epic's child issues and linked issues: key, summary,
-   status, assignee, updated.
+   status, assignee, updated, the issue's link and its description.
 2. Rewrite only the "Other tasks" section of `tasks.md`, under the heading
    `## Other tasks (synced <date> via <tool>)`. Every child issue the tracker has whose key is not on
    a line of the `<!-- wsg:tasks -->` block is listed there — none is left out, whatever its status, assignee or
-   whether it has a repository: one list item per task, starting with its key
-   (`- KEY-12 summary — status, assignee`). Keep the order the items already have, update them in
-   place, and append new ones at the end; no table, no other bullets in the section. The
+   whether it has a repository, except a hidden key (below): one list item per task, starting with its key
+   (`- KEY-12 summary — status, assignee`). Under the item, its draft: sub-lines indented by two
+   spaces, the issue's link first, then up to about 5 lines of the issue's description, condensed.
+   Sub-lines are plain text only: no code fences, headings, HTML comments or tables — collapse such
+   markup in the description into plain sentences.
+   Keep the order the items already have, keep each item with its sub-lines and update them in
+   place, and append new ones at the end; no table, no bullets at column 0 but the items,
+   no other text in the section. `wsg list --json` gives the sub-lines as the task's `draft`, and
+   `wsg new --ticket` copies them into the new task's `notes.md`.
+   A key in a `<!-- hidden: KEY -->` comment at column 0 is one the owner hid (`wsg hide <KEY>`):
+   never list it, never delete or move the comment, whatever the tracker says about the issue. The
    `<!-- wsg:tasks -->` block lists the tasks in this directory and is wsg's: `wsg refresh` renders it.
    The owner sets the order of either list with `wsg reorder` (`wsg reorder <task> --to 1`,
    `wsg reorder ACME-12 --before ACME-7`): keep it — never re-sort the items, and do not edit the
