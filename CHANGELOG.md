@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.9.9](https://github.com/korbutds/wsg/compare/v0.9.8...v0.9.9) (2026-11-30)
+
+
+### Features
+
+* tracker drafts carry the ticket text; wsg hide ([#20](https://github.com/korbutds/wsg/issues/20)) ([738fb40](https://github.com/korbutds/wsg/commit/738fb400ac63963ecea5fdd6fb75dac423009f78))
+
 ## [0.9.8](https://github.com/korbutds/wsg/compare/v0.9.7...v0.9.8) (2026-11-30)
 
 
