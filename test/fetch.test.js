@@ -284,9 +284,14 @@ process.on('exit', () => {
   const fetchLog = path.join(tmp, 'fetch.log');
   fs.mkdirSync(fakeBin, { recursive: true });
   const realGit = execFileSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).trim();
-  fs.writeFileSync(path.join(fakeBin, 'git'), `#!/bin/sh\n[ "$3" = fetch ] && echo "$2 $6" >> '${fetchLog}'\nexec '${realGit}' "$@"\n`, { mode: 0o755 });
+  const fullLog = path.join(tmp, 'fetch-full.log');
+  fs.writeFileSync(path.join(fakeBin, 'git'), `#!/bin/sh\n[ "$3" = fetch ] && echo "$2 $6" >> '${fetchLog}' && echo "$*" >> '${fullLog}'\nexec '${realGit}' "$@"\n`, { mode: 0o755 });
   const traced = { PATH: `${fakeBin}:${process.env.PATH}` };
   const fetches = () => (fs.existsSync(fetchLog) ? read(fetchLog).trim().split('\n').filter(Boolean) : []);
+  // The refspecs of every fetch since the log was cleared: what follows the remote.
+  const refspecs = () => (fs.existsSync(fullLog) ? read(fullLog).trim().split('\n').filter(Boolean) : [])
+    .map((l) => l.split(' ').slice(6).join(' '));
+  const clearLogs = () => [fetchLog, fullLog].forEach((f) => fs.rmSync(f, { force: true }));
 
   console.log('\none fetch per repository and remote');
   {
@@ -344,6 +349,102 @@ process.on('exit', () => {
       assert.strictEqual(git(path.join(ws, path.basename(repo.dir)), ['rev-parse', 'HEAD']), freshUp);
     });
   }
+
+  console.log('\nonly the branches a task needs are fetched');
+  {
+    const repo = makeRepo();
+    const fresh = repo.push();
+    const other = repo.push('feature/other');
+    const ws = newTask('only-a');
+    clearLogs();
+    const r = wsg(['add', repo.dir, '--branch', 'task/only-a', '--ws', ws], { env: traced });
+    it('a new branch: only the target fetched, another branch on origin left alone', () => {
+      assert.strictEqual(r.code, 0, r.all);
+      assert.deepStrictEqual(refspecs(), ['+refs/heads/main:refs/remotes/origin/main']);
+      assert.strictEqual(originMain(repo.dir), fresh);
+      assert.strictEqual(git(path.join(ws, path.basename(repo.dir)), ['rev-parse', 'HEAD']), fresh);
+      assert.ok(!G.gitRun(repo.dir, ['rev-parse', '--verify', '-q', 'refs/remotes/origin/feature/other']).ok, other);
+      assert.doesNotMatch(r.all, /git fetch/);
+    });
+
+    const pushed = repo.push('task/only-b');
+    const ws2 = newTask('only-b');
+    clearLogs();
+    const c = wsg(['add', repo.dir, '--branch', 'task/only-b', '--ws', ws2], { env: traced });
+    it('a task branch on origin: fetched with the target in one fetch, and continued', () => {
+      assert.strictEqual(c.code, 0, c.all);
+      assert.deepStrictEqual(refspecs(), ['+refs/heads/main:refs/remotes/origin/main +refs/heads/task/only-b:refs/remotes/origin/task/only-b']);
+      assert.match(c.all, /continuing origin\/task\/only-b/);
+      assert.strictEqual(git(path.join(ws2, path.basename(repo.dir)), ['rev-parse', 'HEAD']), pushed);
+    });
+
+    // A task branch deleted on origin after the last fetch: its remote-tracking ref is stale. The
+    // branch is deleted inside origin itself: a push of the deletion from the repository may drop
+    // the remote-tracking ref too, and the test would lose its premise.
+    const staleRef = (b) => {
+      repo.push(b);
+      git(repo.dir, ['fetch', '-q', 'origin']);
+      git(repo.bare, ['update-ref', '-d', `refs/heads/${b}`]);
+      return G.gitRun(repo.dir, ['rev-parse', '--verify', '-q', `refs/remotes/origin/${b}`]).ok;
+    };
+    const gitVersion = git(tmp, ['--version']);
+    const stale = staleRef('task/only-gone');
+    const kept = wsg(['add', repo.dir, '--branch', 'task/only-gone', '--ws', newTask('only-gone-a')]);
+    it('a branch gone from origin, no fetch.prune: the stale ref kept, as the full fetch kept it', () => {
+      assert.ok(stale, `premise: refs/remotes/origin/task/only-gone before wsg (${gitVersion})`);
+      assert.strictEqual(kept.code, 0, kept.all);
+      assert.match(kept.all, /continuing origin\/task\/only-gone/);
+    });
+    const stale2 = staleRef('task/only-gone-2');
+    git(repo.dir, ['config', 'fetch.prune', 'true']);
+    const pruned = wsg(['add', repo.dir, '--branch', 'task/only-gone-2', '--ws', newTask('only-gone-b')]);
+    git(repo.dir, ['config', '--unset', 'fetch.prune']);
+    it('fetch.prune set: the stale ref pruned, the branch started anew from the target', () => {
+      assert.ok(stale2, `premise: refs/remotes/origin/task/only-gone-2 before wsg (${gitVersion})`);
+      assert.strictEqual(pruned.code, 0, pruned.all);
+      assert.doesNotMatch(pruned.all, /continuing/);
+      assert.ok(!G.gitRun(repo.dir, ['rev-parse', '--verify', '-q', 'refs/remotes/origin/task/only-gone-2']).ok);
+      assert.strictEqual(git(path.join(wsRoot, 'only-gone-b', path.basename(repo.dir)), ['rev-parse', 'HEAD']), originMain(repo.dir));
+    });
+
+    // A target only the local repository has: a refspec for it would fail the whole fetch.
+    git(repo.dir, ['branch', 'local-only', 'main']);
+    const ws3 = newTask('only-c');
+    clearLogs();
+    const l = wsg(['add', repo.dir, '--branch', 'task/only-c', '--target', 'local-only', '--ws', ws3], { env: traced });
+    it('a target missing on origin: no fetch, no fetch warning, the local target as base', () => {
+      assert.strictEqual(l.code, 0, l.all);
+      assert.deepStrictEqual(refspecs(), []);
+      assert.doesNotMatch(l.all, /git fetch/);
+      assert.match(l.all, /no origin\/local-only: branching from the local local-only/);
+    });
+
+    git(repo.dir, ['remote', 'add', 'upstream', repo.bare]);
+    const ws4 = newTask('only-d');
+    clearLogs();
+    const u = wsg(['add', repo.dir, '--branch', 'task/only-d', '--base', 'upstream/feature/other', '--ws', ws4], { env: traced });
+    it('--base upstream/feature/other: that branch alone from upstream', () => {
+      assert.strictEqual(u.code, 0, u.all);
+      assert.deepStrictEqual(refspecs(), ['+refs/heads/main:refs/remotes/origin/main',
+        '+refs/heads/feature/other:refs/remotes/upstream/feature/other']);
+      assert.strictEqual(git(path.join(ws4, path.basename(repo.dir)), ['rev-parse', 'HEAD']), other);
+    });
+    const ws5 = newTask('only-e');
+    clearLogs();
+    const w = wsg(['add', repo.dir, '--branch', 'task/only-e', '--base', 'upstream/feature/other~1', '--ws', ws5], { env: traced });
+    it('--base upstream/feature/other~1, no plain branch: upstream fetched whole, as before', () => {
+      assert.strictEqual(w.code, 0, w.all);
+      assert.deepStrictEqual(refspecs(), ['+refs/heads/main:refs/remotes/origin/main', '']);
+    });
+  }
+
+  console.log('\nthe fetch timeout');
+  it('120s by default, WSG_FETCH_TIMEOUT_MS over it, a bad value ignored', () => {
+    assert.strictEqual(G.FETCH_TIMEOUT_MS, 120000);
+    assert.strictEqual(G.fetchTimeout({}), 120000);
+    assert.strictEqual(G.fetchTimeout({ WSG_FETCH_TIMEOUT_MS: '500' }), 500);
+    assert.strictEqual(G.fetchTimeout({ WSG_FETCH_TIMEOUT_MS: 'soon' }), 120000);
+  });
 
   finished = true;
   console.log(failed === 0 ? `\n${passed} checks passed\n` : `\nfailed: ${failed}, ${passed} passed\n`);
