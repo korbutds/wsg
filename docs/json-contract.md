@@ -86,7 +86,10 @@ it takes no source of its epic), else `false`; `spec` is `true` for `--spec` (`s
 and the Stages section of `AGENTS.md`), else `false`; `description` is the text `--description` gives
 the task's `description.md`, normalized as `describe` does (`null` without it; an epic refuses it);
 `sources` are the sources taken from the epic, as planned or
-attached; `launched` is always `false`.
+attached; `launched` is always `false`. With `--epic` and `--ticket`, the ticket's draft — the
+`draft` its item has in `trackerTasks` of the epic, found by the key (an upper-case key, as `ticket` parses it: `acme-12` finds none) — is copied into the new task's
+`notes.md` under `## Ticket`, as a blockquote with its comment marks escaped; no section, item or draft is no error and writes no such section, and
+a dry run writes nothing. The draft is the tracker's text, never a reason for the translation step.
 
 ### add
 
@@ -170,7 +173,7 @@ and tasks in `WS_ROOT` — each epic's tasks in its `tasks`. Each entry:
 | `sources` | Source objects; `[]` while archived |
 | `archivedSources` | while archived, the Source objects as they were attached, which `wsg unarchive` attaches again; else `[]` |
 | `tasks` | an epic's tasks, entries like this one, in the epic's order: the slugs its `taskOrder` names first (`wsg reorder`), the rest by name; `[]` for anything else |
-| `trackerTasks` | an epic's tracker tasks: the list items under `## Other tasks` in its `tasks.md` (not in a fenced block), in their order, `[{id, text}]` — `id` the tracker key the item starts with (`ACME-12`, `#12`), or `null` for an item without one; `text` the item's first line, its bullet dropped. A table or other text there gives no items; a `tasks.md` without the section, or none, gives `[]`, as does anything but an epic |
+| `trackerTasks` | an epic's tracker tasks: the list items under `## Other tasks` in its `tasks.md` (not in a fenced block), in their order, `[{id, text, draft}]` — `id` the tracker key the item starts with (`ACME-12`, `#12`), or `null` for an item without one; `text` the item's first line, its bullet dropped; `draft` the item's indented sub-lines (the issue's link first, then a few lines of its description, as Syncing writes them), without the indent they share, joined by `\n`, blank lines at the end dropped, `""` for an item without any — not `description`, which is the task's `description.md`. A key hidden by a column-0 `<!-- hidden: KEY -->` comment in the section (`wsg hide`) is left out, even when an item lists it again. A table or other text there gives no items; a `tasks.md` without the section, or none, gives `[]`, as does anything but an epic |
 
 ### status and close
 
@@ -352,6 +355,35 @@ each line keeps its own, a line moved off the end gets the file's, and the file 
 | `order` | the group's order after the move: slugs or keys; `[]` when refused before it is known |
 | `changed` | `false` when it is there already: nothing written |
 | `tasksMdUpdated` | whether `tasks.md` changed (planned, in a dry run): the block for a task, the section for a tracker task |
+
+### hide
+
+`wsg hide <KEY>`: a tracker task of an epic hidden locally. Its item under `## Other tasks` in
+`tasks.md`, found by its key with case ignored, is removed with its indented lines, and a comment
+`<!-- hidden: KEY -->` at column 0 is written after the last line of the section that is not blank
+(in a section left empty, after its heading and a blank line); the section's line ends are kept, the
+new line gets the file's, and the file ends as it did. `trackerTasks` leaves the key out from then
+on, and Syncing skips it. Nothing is written to the tracker. In a task of an epic, its epic is the
+one acted on; `tasks.md` is written in a transaction under the epic's lock (`busy` when another
+command holds it; a dry run takes none). A key hidden already and not listed is a no-op, `changed`
+`false`; one hidden and listed again (a sync put it back) loses its item, the comment is not written
+twice. Refused, `invalid_input` with `result` present, the same document with `--dry-run` and
+without: a key that is no tracker key (`ACME-12`, `#12`), a key neither listed nor hidden, no
+`tasks.md` or no section, an archived epic, a section with an item without a key, a key twice, a
+table, other text or a comment or fence still open where the section ends. Refused before the plan,
+`invalid_input` with `result` `null`: no key, an unknown flag, a workspace that is not an epic or a
+task of one.
+
+`{workspace, key, removed, commentAdded, changed, tasksMdUpdated}`
+
+| Key | Value |
+|---|---|
+| `workspace` | the epic |
+| `key` | the key as the item writes it, else as the hidden comment does; as given while refused |
+| `removed` | whether its item is removed |
+| `commentAdded` | whether the `<!-- hidden: KEY -->` comment is written: `false` when it is there already |
+| `changed` | `removed` or `commentAdded`: `false` means nothing written |
+| `tasksMdUpdated` | whether `tasks.md` changed (planned, in a dry run) |
 
 ### move
 

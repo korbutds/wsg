@@ -510,7 +510,23 @@ process.on('exit', () => {
     it('Syncing: every child issue listed under Other tasks, one item each starting with its key, order kept, new ones appended', () => {
       const p = section('Syncing');
       assert.ok(p.includes('Every child issue the tracker has whose key is not on a line of the `<!-- wsg:tasks -->` block is listed there — none is left out'), p);
-      assert.ok(p.includes('one list item per task, starting with its key (`- KEY-12 summary — status, assignee`). Keep the order the items already have, update them in place, and append new ones at the end; no table, no other bullets in the section.'), p);
+      assert.ok(p.includes('one list item per task, starting with its key (`- KEY-12 summary — status, assignee`).'), p);
+      assert.ok(p.includes('Keep the order the items already have, keep each item with its sub-lines and update them in place, and append new ones at the end; no table, no bullets at column 0 but the items, no other text in the section.'), p);
+    });
+    it('Syncing: each item has its draft, the link first; a hidden key is never listed, its comment never deleted', () => {
+      const p = section('Syncing');
+      assert.ok(p.includes('none is left out, whatever its status, assignee or whether it has a repository, except a hidden key (below)'), p);
+      assert.ok(p.includes('sub-lines indented by two spaces, the issue\'s link first, then up to about 5 lines of the issue\'s description'), p);
+      assert.ok(p.includes('A key in a `<!-- hidden: KEY -->` comment at column 0 is one the owner hid (`wsg hide <KEY>`): never list it, never delete or move the comment'), p);
+    });
+    it('Creating tasks from the epic: drafts only or task workspaces, in one answer; each wsg new needs its ok', () => {
+      const p = section('Creating tasks from the epic');
+      assert.ok(p.includes('offer both ways in one answer: drafts only'), p);
+      assert.ok(p.includes('`wsg new <slug> --epic <epic> --ticket <KEY>`'), p);
+      assert.ok(p.includes('Each `wsg new` still needs its own "ok".'), p);
+      assert.ok(p.includes('`notes.md` under `## Ticket`'), p);
+      assert.ok(section('Starting a task').includes('When the owner asks to create several or all tasks of the epic, follow "Creating tasks from the epic" below.'));
+      assert.ok(section('Syncing').includes('Sub-lines are plain text only: no code fences, headings, HTML comments or tables'));
     });
     it('Syncing: SKIPPED tracker only without a tracker tool; with one nothing is skipped', () => {
       const p = section('Syncing');
