@@ -378,29 +378,33 @@ process.on('exit', () => {
       assert.strictEqual(git(path.join(ws2, path.basename(repo.dir)), ['rev-parse', 'HEAD']), pushed);
     });
 
-    // A task branch deleted on origin after the last fetch: its remote-tracking ref is stale.
-    repo.push('task/only-gone');
-    git(repo.dir, ['fetch', '-q', 'origin']);
-    git(repo.dir, ['push', '-q', repo.bare, ':task/only-gone']);
-    const gone = (ws) => wsg(['add', repo.dir, '--branch', 'task/only-gone', '--ws', ws]);
-    const kept = gone(newTask('only-gone-a'));
+    // A task branch deleted on origin after the last fetch: its remote-tracking ref is stale. The
+    // branch is deleted inside origin itself: a push of the deletion from the repository may drop
+    // the remote-tracking ref too, and the test would lose its premise.
+    const staleRef = (b) => {
+      repo.push(b);
+      git(repo.dir, ['fetch', '-q', 'origin']);
+      git(repo.bare, ['update-ref', '-d', `refs/heads/${b}`]);
+      return G.gitRun(repo.dir, ['rev-parse', '--verify', '-q', `refs/remotes/origin/${b}`]).ok;
+    };
+    const gitVersion = git(tmp, ['--version']);
+    const stale = staleRef('task/only-gone');
+    const kept = wsg(['add', repo.dir, '--branch', 'task/only-gone', '--ws', newTask('only-gone-a')]);
     it('a branch gone from origin, no fetch.prune: the stale ref kept, as the full fetch kept it', () => {
+      assert.ok(stale, `premise: refs/remotes/origin/task/only-gone before wsg (${gitVersion})`);
       assert.strictEqual(kept.code, 0, kept.all);
       assert.match(kept.all, /continuing origin\/task\/only-gone/);
     });
+    const stale2 = staleRef('task/only-gone-2');
     git(repo.dir, ['config', 'fetch.prune', 'true']);
     const pruned = wsg(['add', repo.dir, '--branch', 'task/only-gone-2', '--ws', newTask('only-gone-b')]);
-    git(repo.dir, ['fetch', '-q', 'origin']);
-    repo.push('task/only-gone-3');
-    git(repo.dir, ['fetch', '-q', 'origin']);
-    git(repo.dir, ['push', '-q', repo.bare, ':task/only-gone-3']);
-    const p3 = wsg(['add', repo.dir, '--branch', 'task/only-gone-3', '--ws', newTask('only-gone-c')]);
     git(repo.dir, ['config', '--unset', 'fetch.prune']);
     it('fetch.prune set: the stale ref pruned, the branch started anew from the target', () => {
+      assert.ok(stale2, `premise: refs/remotes/origin/task/only-gone-2 before wsg (${gitVersion})`);
       assert.strictEqual(pruned.code, 0, pruned.all);
-      assert.strictEqual(p3.code, 0, p3.all);
-      assert.doesNotMatch(p3.all, /continuing/);
-      assert.ok(!G.gitRun(repo.dir, ['rev-parse', '--verify', '-q', 'refs/remotes/origin/task/only-gone-3']).ok);
+      assert.doesNotMatch(pruned.all, /continuing/);
+      assert.ok(!G.gitRun(repo.dir, ['rev-parse', '--verify', '-q', 'refs/remotes/origin/task/only-gone-2']).ok);
+      assert.strictEqual(git(path.join(wsRoot, 'only-gone-b', path.basename(repo.dir)), ['rev-parse', 'HEAD']), originMain(repo.dir));
     });
 
     // A target only the local repository has: a refspec for it would fail the whole fetch.
