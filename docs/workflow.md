@@ -184,6 +184,13 @@ A task that grew into an epic becomes one in place, in the same folder (`--dry-r
 wsg promote <task>                  # notes, memory, rules and links stay; the epic's files are added
 ```
 
+A task made by wsg 0.1 (no `.claude/wsg.json`: `wsg add` and the other commands refuse it) comes to
+the current format in place, its worktrees on their branches (`--dry-run` first):
+
+```bash
+wsg upgrade <task>                  # notes, memory, rules, worktrees and links stay; the state and blocks are added
+```
+
 Delete a workspace only through git, otherwise admin entries are left behind:
 
 ```bash

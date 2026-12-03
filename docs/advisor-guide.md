@@ -277,7 +277,9 @@ For each `wsg add`, `wsg remove` or `wsg new … --epic` command in the brief:
   task's session sets only review (`wsg status <epic>/<task> review`); done is set by the epic
   session, as the last write of Closing (`wsg close <epic>/<task>`), or by the owner. `wsg team`
   refuses an epic (exit 2). `wsg promote <task>` turns a task into an epic in place; it refuses an
-  epic, a task of one, an archived task, a task with a worktree or a team (exit 2).
+  epic, a task of one, an archived task, a task with a worktree or a team (exit 2). `wsg upgrade
+  <task>` brings a task of wsg 0.1 (no `.claude/wsg.json`) to the current format in place, its
+  worktrees on their branches; it refuses one already current, an epic, a worktree on a detached HEAD.
 - **Push and MR** are the owner's decision: the agent pushes and opens an MR only after the
   owner's "ok", and the workspace settings make Claude Code ask before every `git push`.
 - **Dry runs and checks** change nothing: `wsg add <path> … --dry-run`, `wsg remove <name> --dry-run`,

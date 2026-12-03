@@ -7480,6 +7480,385 @@ wait`;
     }
   }
 
+  console.log('\nwsg upgrade: a task of wsg 0.1 in the current format, in place');
+  {
+    // The real 0.1.4 generator from git history, as the block above takes it.
+    const old = path.join(tmp, 'v014-upgrade');
+    fs.mkdirSync(old);
+    const archive = spawnSync('sh', ['-c', `git -C "$1" archive c9d9fc7 lib | tar -x -C "$2"`, 'sh', ROOT, old], { encoding: 'utf8' });
+    if (archive.status !== 0 || !fs.existsSync(path.join(old, 'lib', 'generate.js'))) {
+      skip('0.1.4 is not in this checkout\'s history: wsg upgrade of its workspaces');
+    } else {
+      const oldGen = require(path.join(old, 'lib', 'generate.js'));
+      const upApi = makeRepo('up-api');
+      const upWeb = makeRepo('up-web');
+      const refDir = path.join(tmp, 'up-ref');
+      fs.mkdirSync(refDir);
+      const jsonRun = (args) => {
+        const r = wsg([...args, '--json']);
+        let doc = null;
+        try { doc = JSON.parse(r.out); } catch { /* the test says so */ }
+        return { ...r, doc };
+      };
+      const read = (dir, ...rel) => fs.readFileSync(path.join(dir, ...rel), 'utf8');
+      const count = (text, line) => text.split('\n').filter((l) => l === line).length;
+      const base = {
+        kind: 'task', title: 'T', ticket: '', ticketUrl: '', stateLabel: 'new feature', problem: ['p'], dod: ['d'],
+        links: [], invariants: ['on purpose'], personalRules: false, outOfScope: [],
+      };
+      const src = (over) => ({ name: 'web', path: upWeb, mode: 'link', branch: '', base: '', target: 'main', verify: '', note: '', carry: [], cloneNm: false, ...over });
+      const make01 = async (slug, repos, over = {}, root = wsRoot) => quietAsync(() => oldGen.run({ ...base, slug, repos, ...over }, { ...cfg, WS_ROOT: root }));
+      // The worktrees of a repository with each one's HEAD and branch: what git holds, unchanged.
+      const gitState = (repo) => git(repo, ['worktree', 'list', '--porcelain']);
+      const RESULT_KEYS = ['adopted', 'blockers', 'changed', 'creates', 'kind', 'leftAlone', 'legacy', 'rewrites', 'slug', 'title', 'verifyMissing', 'workspace'];
+      const absolute = (r) => [r.workspace, ...r.rewrites, ...r.creates, ...r.adopted.map((a) => a.path), ...r.blockers.worktrees.map((b) => b.path)]
+        .every((p) => path.isAbsolute(p));
+
+      console.log('  task with a worktree, a link and a reference');
+      // The link as 0.1 was given it: through a symlinked directory, not the real path.
+      const alias = path.join(tmp, 'up-alias');
+      fs.symlinkSync(tmp, alias);
+      const ws = await make01('up-task', [src({ name: 'api', path: upApi, mode: 'worktree', branch: 'old/task', base: 'main', verify: 'npm test' }),
+        src({ path: path.join(alias, 'up-web') }), src({ name: 'docs', path: docs, target: '—', note: 'the brief' })]);
+      fs.writeFileSync(path.join(ws, '.learnings', 'LEARNINGS.md'), `${read(ws, '.learnings', 'LEARNINGS.md')}\n## A lesson\n`);
+      const before = tree(ws);
+      const gitBefore = gitState(upApi);
+      const headBefore = git(path.join(ws, 'api'), ['rev-parse', 'HEAD']);
+      const dry = jsonRun(['upgrade', 'up-task', '--dry-run']);
+      it('upgrade --dry-run: exit 0, nothing touched, git as it was', () => {
+        assert.strictEqual(dry.code, 0, dry.all);
+        assert.deepStrictEqual(tree(ws), before);
+        assert.strictEqual(gitState(upApi), gitBefore);
+      });
+      it('upgrade --dry-run: what it rewrites and makes, absolute', () => {
+        const r = dry.doc.result;
+        assert.deepStrictEqual(Object.keys(r).sort(), RESULT_KEYS);
+        assert.ok(absolute(r));
+        assert.deepStrictEqual([r.slug, r.kind, r.legacy, r.title, r.changed], ['up-task', 'task', true, 'T', true]);
+        assert.deepStrictEqual(r.rewrites, ['.claude/settings.json', 'AGENTS.md', 'CLAUDE.md', 'README.md'].map((f) => path.join(ws, f)));
+        assert.deepStrictEqual(r.creates, [path.join(ws, '.claude', 'wsg.json')]);
+        assert.deepStrictEqual(r.leftAlone, []);
+        assert.deepStrictEqual(r.verifyMissing, ['web']);
+        assert.deepStrictEqual(r.blockers, { worktrees: [] });
+      });
+      const run = jsonRun(['upgrade', 'up-task']);
+      it('upgrade: exit 0, the same document as the dry run', () => {
+        assert.strictEqual(run.code, 0, run.all);
+        assert.deepStrictEqual(run.doc.result, dry.doc.result);
+      });
+      it('upgrade: a task state with each source as it is', () => {
+        const st = W.readState(ws);
+        assert.deepStrictEqual([st.version, st.kind, st.slug, st.title, st.status, st.personalRules], [2, 'task', 'up-task', 'T', 'open', false]);
+        assert.match(st.created, /^\d{4}-\d{2}-\d{2}$/);
+        assert.deepStrictEqual(st.sources, [
+          { path: upApi, name: 'api', mode: 'worktree', reference: false, branch: 'old/task', base: 'old/task', target: 'main', verify: 'npm test', note: '', carry: [], cloneNm: false, start: 'attach' },
+          { path: upWeb, name: 'web', mode: 'link', reference: false, branch: '', base: '', target: 'main', verify: '', note: '', carry: [], cloneNm: false },
+          { path: docs, name: 'docs', mode: 'link', reference: true, branch: '', base: '', target: '—', verify: '', note: 'the brief', carry: [], cloneNm: false },
+        ]);
+        assert.deepStrictEqual(run.doc.result.adopted.map((a) => [a.name, a.mode, a.branch, a.target, a.verify, a.reference]),
+          [['api', 'worktree', 'old/task', 'main', 'npm test', false], ['web', 'link', '', 'main', '', false], ['docs', 'link', '', '—', '', true]]);
+      });
+      it('upgrade: the managed blocks are there', () => {
+        for (const name of ['advisor', 'description', 'layout', 'verification', 'fresh-base']) assert.ok(generate.blockLines(read(ws, 'AGENTS.md'), name), name);
+        assert.deepStrictEqual(generate.blockLines(read(ws, 'CLAUDE.md'), 'imports'), ['@api/AGENTS.md']);
+        assert.ok(generate.blockLines(read(ws, 'CLAUDE.md'), 'advisor'));
+        assert.ok(generate.blockLines(read(ws, 'README.md'), 'sources'));
+        assert.deepStrictEqual(generate.blockLines(read(ws, 'AGENTS.md'), 'verification'), ['- api: `npm test`']);
+      });
+      it('upgrade: no line of 0.1 doubles a block', () => {
+        const agents = read(ws, 'AGENTS.md');
+        const readme = read(ws, 'README.md');
+        assert.strictEqual(count(agents, '- `api/` — git worktree, branch `old/task`, target `main`.'), 1);
+        assert.strictEqual(count(agents, '  Repository rules — `api/AGENTS.md`, read before the first edit.'), 1);
+        assert.strictEqual(count(agents, `- \`web\` — symlink to the shared checkout \`${upWeb}\`, target \`main\`.`), 1);
+        assert.strictEqual(count(agents, `- \`web\` — symlink to the shared checkout \`${path.join(alias, 'up-web')}\`, target \`main\`.`), 0);
+        assert.strictEqual(count(agents, `- \`docs\` — symlink to \`${docs}\`, not under git. The brief.`), 0);
+        assert.strictEqual(count(agents, '- api: `npm test`'), 1);
+        assert.doesNotMatch(agents, /FILL IN/);
+        assert.strictEqual(count(readme, '| Repository | Mode | Branch | Target |'), 0);
+        assert.strictEqual(count(readme, '| `api` | worktree | `old/task` | `main` |'), 1);
+        assert.strictEqual(count(readme, '## Launch'), 1);
+        assert.doesNotMatch(readme, /Push and MR creation are done manually/);
+        assert.strictEqual(count(read(ws, 'CLAUDE.md'), '@api/AGENTS.md'), 1);
+        assert.doesNotMatch(`${agents}\n${readme}`, /\n\n\n\n/);
+      });
+      it('upgrade: the text people wrote stays', () => {
+        const agents = read(ws, 'AGENTS.md');
+        assert.match(agents, /^## Why\n\np\n\nStarting state: new feature\.$/m);
+        assert.match(agents, /^## Invariants are not findings\n\n- on purpose\n/m);
+        assert.match(agents, /^- `notes\.md` — current context, code map, open questions\.$/m);
+      });
+      it('upgrade: notes, rules and .learnings byte for byte', () => {
+        const after = tree(ws);
+        const kept = Object.keys(before).filter((k) => k === 'notes.md' || k.startsWith('.learnings') || k.startsWith(path.join('.claude', 'rules')));
+        assert.ok(kept.includes(path.join('.claude', 'rules', 'api.md')) && kept.includes('notes.md'));
+        for (const k of kept) assert.strictEqual(after[k], before[k], k);
+        for (const k of ['repo', 'mr-target-branch.txt', 'api', 'web', 'docs', path.join('.claude', 'ws-kind')]) assert.strictEqual(after[k], before[k], k);
+      });
+      it('upgrade: settings.json lists each source once, by its real path', () => {
+        const j = JSON.parse(read(ws, '.claude', 'settings.json'));
+        assert.deepStrictEqual(j.permissions.additionalDirectories, [upWeb, docs]);
+        assert.strictEqual(j.autoMemoryDirectory, path.join(ws, '.claude-memory'));
+      });
+      it('upgrade: the worktree on its branch, its HEAD and git as they were', () => {
+        assert.strictEqual(git(path.join(ws, 'api'), ['branch', '--show-current']), 'old/task');
+        assert.strictEqual(git(path.join(ws, 'api'), ['rev-parse', 'HEAD']), headBefore);
+        assert.strictEqual(gitState(upApi), gitBefore);
+      });
+      const checked = wsg(['check', 'up-task']);
+      it('upgraded: wsg check passes, no FAIL', () => {
+        assert.strictEqual(checked.code, 0, checked.all);
+        assert.doesNotMatch(checked.out, /FAIL/);
+      });
+      const refreshed = jsonRun(['refresh', '--ws', ws]);
+      it('upgraded: wsg refresh has nothing to change', () => {
+        assert.strictEqual(refreshed.code, 0, refreshed.all);
+        assert.deepStrictEqual(refreshed.doc.result.files, []);
+      });
+      const added = wsg(['add', refDir, '--reference', '--ws', ws]);
+      it('upgraded: wsg add takes it', () => {
+        assert.strictEqual(added.code, 0, added.all);
+        assert.deepStrictEqual(W.readState(ws).sources.map((s) => s.name), ['api', 'web', 'docs', 'up-ref']);
+      });
+      const afterAll = tree(ws);
+      const again = jsonRun(['upgrade', 'up-task']);
+      it('upgrade again: exit 2, in the current format already, nothing changed', () => {
+        assert.strictEqual(again.code, 2, again.all);
+        assert.strictEqual(again.doc.error.code, 'invalid_input');
+        assert.match(again.doc.error.message, /in the current format already/);
+        assert.deepStrictEqual(Object.keys(again.doc.result).sort(), RESULT_KEYS);
+        assert.deepStrictEqual([again.doc.result.legacy, again.doc.result.changed], [false, false]);
+        assert.deepStrictEqual(tree(ws), afterAll);
+      });
+
+      console.log('  no verification command, no sources, a process, CLAUDE.md only');
+      {
+        const nv = await make01('up-noverify', [src({ name: 'api', path: upApi, mode: 'worktree', branch: 'old/noverify', base: 'main' })]);
+        const r = jsonRun(['upgrade', 'up-noverify']);
+        it('no verify: verify empty, a warning, verifyMissing', () => {
+          assert.strictEqual(r.code, 0, r.all);
+          assert.deepStrictEqual(r.doc.result.verifyMissing, ['api']);
+          assert.ok(r.doc.warnings.some((w) => /no verification command found for api/.test(w)), JSON.stringify(r.doc.warnings));
+          assert.strictEqual(W.readState(nv).sources[0].verify, '');
+          const agents = read(nv, 'AGENTS.md');
+          assert.deepStrictEqual(generate.blockLines(agents, 'verification'), ['- FILL IN: no command was set when the sources were attached.']);
+          assert.strictEqual(count(agents, '- FILL IN: no command was set when the workspace was created.'), 0);
+        });
+        const none = await make01('up-none', []);
+        const n = jsonRun(['upgrade', 'up-none']);
+        it('no sources: upgraded, no source', () => {
+          assert.strictEqual(n.code, 0, n.all);
+          assert.deepStrictEqual(W.readState(none).sources, []);
+          assert.deepStrictEqual(n.doc.result.adopted, []);
+          assert.strictEqual(count(read(none, 'README.md'), 'None: the files of this work live in the workspace itself.'), 0);
+        });
+        const proc = await make01('up-proc', [src({ verify: 'make test' })],
+          { kind: 'process', skillName: 'release', trigger: ['t'], varies: [], fixed: ['f'], steps: [], invariants: [] });
+        const pr = jsonRun(['upgrade', 'up-proc']);
+        it('a process: read as a task, its files kept and named', () => {
+          assert.strictEqual(pr.code, 0, pr.all);
+          assert.strictEqual(W.readState(proc).kind, 'task');
+          assert.ok(pr.doc.warnings.some((w) => /a process of wsg 0\.1 reads as a task.*journal\.md, runs, \.claude\/skills\/release/.test(w)), JSON.stringify(pr.doc.warnings));
+          assert.ok(fs.existsSync(path.join(proc, 'journal.md')) && fs.existsSync(path.join(proc, '.claude', 'skills', 'release', 'SKILL.md')));
+        });
+        const co = path.join(wsRoot, 'up-claude');
+        fs.mkdirSync(co);
+        // No @AGENTS.md, no .claude at all: the oldest form.
+        fs.writeFileSync(path.join(co, 'CLAUDE.md'), '# Claude only\n\n## Claude Code only\n\nOwner instructions.\n');
+        fs.symlinkSync(upWeb, path.join(co, 'web'));
+        const c = jsonRun(['upgrade', co]);
+        it('CLAUDE.md only: AGENTS.md, settings.json, ws-kind and the rule made, the link a source', () => {
+          assert.strictEqual(c.code, 0, c.all);
+          assert.deepStrictEqual(c.doc.result.creates, [path.join('.claude', 'rules', 'web.md'), path.join('.claude', 'settings.json'), path.join('.claude', 'ws-kind'),
+            path.join('.claude', 'wsg.json'), 'AGENTS.md', 'mr-target-branch.txt', 'repo'].map((f) => path.join(co, f)));
+          assert.deepStrictEqual(c.doc.result.rewrites, [path.join(co, 'CLAUDE.md')]);
+          assert.strictEqual(c.doc.result.title, 'Claude only');
+          assert.ok(generate.blockLines(read(co, 'AGENTS.md'), 'layout'));
+          assert.match(read(co, 'CLAUDE.md'), /^# Claude only\n\n@AGENTS\.md\n<!-- wsg:imports -->\n<!-- \/wsg:imports -->\n\n## Claude Code only\n/);
+          assert.match(read(co, 'CLAUDE.md'), /Owner instructions\./);
+          assert.deepStrictEqual(JSON.parse(read(co, '.claude', 'settings.json')).permissions.additionalDirectories, [upWeb]);
+          assert.deepStrictEqual(W.readState(co).sources.map((s) => [s.name, s.mode]), [['web', 'link']]);
+        });
+        const cc = wsg(['check', co]);
+        it('CLAUDE.md only, upgraded: wsg check passes', () => {
+          assert.strictEqual(cc.code, 0, cc.all);
+          assert.doesNotMatch(cc.out, /FAIL/);
+        });
+
+        // A README table that keeps a row: the old table stays whole, the block after it.
+        const sourcesOf = (dir) => {
+          const lines = read(dir, 'README.md').split('\n');
+          const at = lines.indexOf('## Sources');
+          const end = lines.findIndex((l, i) => i > at && /^## (?!Launch)/.test(l));
+          return lines.slice(at + 1, end);
+        };
+        const tableThenBlock = (sec, rows) => {
+          const open = sec.indexOf('<!-- wsg:sources -->');
+          const close = sec.indexOf('<!-- /wsg:sources -->');
+          assert.deepStrictEqual(sec.slice(0, open), ['', '| Repository | Mode | Branch | Target |', '|---|---|---|---|', ...rows, ''], sec.join('\n'));
+          assert.ok(close > open);
+          assert.deepStrictEqual(sec.slice(open + 1, close).filter((l) => /^\| `/.test(l)).length > 0, true);
+          assert.ok(!sec.slice(close + 1).some((l) => /^\|/.test(l)), sec.join('\n'));
+        };
+        const sw = await make01('up-switched', [src({ name: 'api', path: upApi, mode: 'worktree', branch: 'old/switched', base: 'main', verify: 'npm test' }), src({})]);
+        git(path.join(sw, 'api'), ['switch', '-q', '-c', 'new/switched']);
+        const swr = jsonRun(['upgrade', 'up-switched']);
+        const staleRow = '| `api` | worktree | `old/switched` | `main` |';
+        it('a worktree switched to another branch since 0.1: adopted on it, its stale row kept in a whole table, named', () => {
+          assert.strictEqual(swr.code, 0, swr.all);
+          assert.strictEqual(W.readState(sw).sources[0].branch, 'new/switched');
+          tableThenBlock(sourcesOf(sw), [staleRow]);
+          assert.ok(swr.doc.warnings.some((w) => w.includes(staleRow)), JSON.stringify(swr.doc.warnings));
+          assert.ok(swr.doc.warnings.some((w) => w.includes('- `api/` — git worktree, branch `old/switched`, target `main`.')), JSON.stringify(swr.doc.warnings));
+          assert.strictEqual(count(read(sw, 'README.md'), '| `web` | link | `—` | `main` |'), 1);
+        });
+        const sub = await make01('up-subdir', [src({ name: 'api', path: upApi, mode: 'worktree', branch: 'old/subdir', base: 'main' }), src({ name: 'pkg', path: path.join(upWeb, 'pkg') })]);
+        const sbr = jsonRun(['upgrade', 'up-subdir']);
+        const pkgRow = '| `pkg` | link | `—` | `main` |';
+        it('a link to a repository subdirectory: left alone, its row kept in a whole table, named', () => {
+          assert.strictEqual(sbr.code, 0, sbr.all);
+          assert.deepStrictEqual(sbr.doc.result.leftAlone.map((x) => x.name), ['pkg']);
+          tableThenBlock(sourcesOf(sub), [pkgRow]);
+          assert.ok(sbr.doc.warnings.some((w) => w.includes(pkgRow)), JSON.stringify(sbr.doc.warnings));
+        });
+      }
+
+      console.log('  refused, nothing touched');
+      const refused = (what, dir, args, check) => {
+        const was = tree(dir);
+        const r = jsonRun(['upgrade', ...args]);
+        it(`${what}: exit 2, the plan with it, nothing touched`, () => {
+          assert.strictEqual(r.code, 2, r.all);
+          assert.strictEqual(r.doc.error.code, 'invalid_input');
+          assert.deepStrictEqual(Object.keys(r.doc.result).sort(), RESULT_KEYS);
+          assert.strictEqual(r.doc.result.changed, false);
+          assert.ok(absolute(r.doc.result));
+          assert.deepStrictEqual(tree(dir), was);
+          check(r.doc);
+        });
+      };
+      {
+        const d = await make01('up-detached', [src({ name: 'api', path: upApi, mode: 'worktree', branch: 'old/detached', base: 'main' }), src({})]);
+        git(path.join(d, 'api'), ['checkout', '-q', '--detach']);
+        refused('a detached HEAD', d, ['up-detached'], (doc) => {
+          assert.deepStrictEqual(doc.result.blockers.worktrees, [{ name: 'api', path: path.join(d, 'api'), reason: 'detached' }]);
+          assert.match(doc.error.message, /detached HEAD.*switch -c <branch>/);
+          assert.ok(!fs.existsSync(path.join(d, '.claude', 'wsg.json')));
+        });
+        const dryText = wsg(['upgrade', 'up-detached', '--dry-run']);
+        it('a detached HEAD, --dry-run without --json: exit 2, the plan printed with its errors', () => {
+          assert.strictEqual(dryText.code, 2, dryText.all);
+          assert.match(JSON.parse(dryText.out).errors[0], /detached HEAD/);
+        });
+
+        const gone = makeRepo('up-gone');
+        const m = await make01('up-gone', [src({ name: 'gone', path: gone, mode: 'worktree', branch: 'old/gone', base: 'main' })]);
+        fs.rmSync(gone, { recursive: true, force: true });
+        refused('the main repository removed', m, ['up-gone'], (doc) => {
+          assert.deepStrictEqual(doc.result.blockers.worktrees.map((b) => [b.name, b.reason]), [['gone', 'mainMissing']]);
+          assert.match(doc.error.message, /worktree repair/);
+        });
+
+        const un = await make01('up-unreg', [src({ name: 'api', path: upApi, mode: 'worktree', branch: 'old/unreg', base: 'main' })]);
+        const admin = /^gitdir: *(.+?)\s*$/m.exec(read(un, 'api', '.git'))[1];
+        const gitdirFile = path.join(admin, 'gitdir');
+        const gitdirWas = fs.readFileSync(gitdirFile, 'utf8');
+        fs.writeFileSync(gitdirFile, `${path.join(tmp, 'up-elsewhere-wt', '.git')}\n`);
+        refused('a worktree its repository does not list', un, ['up-unreg'], (doc) => {
+          assert.deepStrictEqual(doc.result.blockers.worktrees.map((b) => [b.name, b.reason]), [['api', 'unregistered']]);
+          assert.match(doc.error.message, /worktree repair/);
+        });
+        fs.writeFileSync(gitdirFile, gitdirWas);
+
+        const sepRepo = path.join(tmp, 'up-sep');
+        execFileSync('git', ['init', '-q', '-b', 'main', `--separate-git-dir=${path.join(tmp, 'up-sep-git')}`, sepRepo]);
+        git(sepRepo, ['config', 'user.email', 'test@example.com']);
+        git(sepRepo, ['config', 'user.name', 'test']);
+        fs.writeFileSync(path.join(sepRepo, 'a.ts'), 'export const a = 1;\n');
+        git(sepRepo, ['add', '-A']);
+        git(sepRepo, ['commit', '-qm', 'init']);
+        const sp = await make01('up-sep', [src({ name: 'sep', path: sepRepo, mode: 'worktree', branch: 'old/sep', base: 'main' })]);
+        refused('a worktree of a repository whose git is not in its .git', sp, ['up-sep'], (doc) => {
+          assert.deepStrictEqual(doc.result.blockers.worktrees.map((b) => [b.name, b.reason]), [['sep', 'commonDir']]);
+        });
+        try { execFileSync('git', ['-C', sepRepo, 'worktree', 'remove', '--force', path.join(sp, 'sep')]); } catch { /* gone */ }
+
+        const dup = await make01('up-dup', [src({ name: 'api', path: upApi, mode: 'worktree', branch: 'old/dup', base: 'main' })]);
+        fs.symlinkSync(upApi, path.join(dup, 'api-link'));
+        refused('a worktree and a link to one repository', dup, ['up-dup'], (doc) => {
+          assert.deepStrictEqual(doc.result.blockers.worktrees.map((b) => [b.name, b.reason]), [['api', 'duplicate']]);
+          assert.match(doc.error.message, /same repository/);
+        });
+
+        const sl = await make01('up-symlink', [src({})]);
+        const theirs = path.join(tmp, 'up-theirs.md');
+        fs.writeFileSync(theirs, '# theirs\n');
+        fs.rmSync(path.join(sl, 'README.md'));
+        fs.symlinkSync(theirs, path.join(sl, 'README.md'));
+        refused('a symlink where it writes', sl, ['up-symlink'], (doc) => {
+          assert.match(doc.error.message, /README\.md in .* is a symlink/);
+          assert.strictEqual(fs.readFileSync(theirs, 'utf8'), '# theirs\n');
+        });
+
+        const elsewhere = path.join(tmp, 'up-elsewhere');
+        fs.mkdirSync(elsewhere);
+        const out = await make01('up-out', [src({})], {}, elsewhere);
+        refused('outside WS_ROOT', out, [out], (doc) => assert.match(doc.error.message, /not right in WS_ROOT/));
+
+        const ep = path.join(wsRoot, 'up-epic');
+        fs.mkdirSync(path.join(ep, '.claude'), { recursive: true });
+        fs.writeFileSync(path.join(ep, '.claude', 'ws-kind'), 'epic\n');
+        fs.writeFileSync(path.join(ep, 'CLAUDE.md'), '# epic\n');
+        refused('ws-kind epic', ep, ['up-epic'], (doc) => {
+          assert.match(doc.error.message, /is an epic of wsg 0\.1/);
+          assert.strictEqual(doc.result.kind, 'epic');
+        });
+
+        const own = await make01('up-own', [src({})]);
+        git(tmp, ['clone', '-q', upWeb, path.join(own, 'clone')]);
+        const o = jsonRun(['upgrade', 'up-own']);
+        it('a repository of its own in the folder: left alone with a warning, not refused', () => {
+          assert.strictEqual(o.code, 0, o.all);
+          assert.deepStrictEqual(o.doc.result.leftAlone, [{ name: 'clone', target: path.join(own, 'clone') }]);
+          assert.ok(o.doc.warnings.some((w) => /clone is a repository of its own/.test(w)), JSON.stringify(o.doc.warnings));
+          assert.deepStrictEqual(W.readState(own).sources.map((s) => s.name), ['web']);
+        });
+      }
+
+      console.log('  a failed write: all of it put back');
+      if (process.getuid && process.getuid() === 0) skip('a read-only README.md (running as root)');
+      else {
+        const rb = await make01('up-rollback', [src({ name: 'api', path: upApi, mode: 'worktree', branch: 'old/rollback', base: 'main', verify: 'npm test' }), src({})]);
+        fs.rmSync(path.join(rb, '.claude', 'rules', 'web.md'));
+        const was = tree(rb);
+        const gitWas = gitState(upApi);
+        fs.chmodSync(path.join(rb, 'README.md'), 0o444);
+        const r = jsonRun(['upgrade', 'up-rollback']);
+        fs.chmodSync(path.join(rb, 'README.md'), 0o644);
+        it('a write that fails: exit 1, step_failed, rolled back', () => {
+          assert.strictEqual(r.code, 1, r.all);
+          assert.strictEqual(r.doc.error.code, 'step_failed');
+          assert.strictEqual(r.doc.error.rollback, 'done');
+        });
+        it('a write that fails: the folder as it was, the rule made gone, git as it was', () => {
+          assert.deepStrictEqual(tree(rb), was);
+          assert.strictEqual(gitState(upApi), gitWas);
+        });
+        const retry = jsonRun(['upgrade', 'up-rollback']);
+        it('then run again: it goes through', () => {
+          assert.strictEqual(retry.code, 0, retry.all);
+          assert.ok(fs.existsSync(path.join(rb, '.claude', 'rules', 'web.md')));
+        });
+      }
+
+      for (const d of fs.readdirSync(wsRoot).filter((x) => x.startsWith('up-'))) {
+        const wt = path.join(wsRoot, d, 'api');
+        if (fs.existsSync(path.join(wt, '.git'))) execFileSync('git', ['-C', upApi, 'worktree', 'remove', '--force', wt]);
+      }
+      try { execFileSync('git', ['-C', upApi, 'worktree', 'prune']); } catch { /* gone */ }
+    }
+  }
+
   for (const r of [api, web, path.join(tmp, 'web2')]) {
     try { execFileSync('git', ['-C', r, 'worktree', 'prune']); } catch { /* gone */ }
   }

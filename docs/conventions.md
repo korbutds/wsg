@@ -126,7 +126,10 @@ by hand is put back with a warning (a block new in this wsg version is added wit
 `wsg add` refuse before it changes anything.
 
 Workspaces created by wsg 0.1 have no `wsg.json`: `wsg check` reports on them as before, and
-`wsg add` refuses them.
+`wsg add` refuses them. `wsg upgrade <task>` brings a task of 0.1 to the current format in place: the
+state is written with the sources found in the folder taken as they are (each worktree on its branch,
+each symlink to a repository a link, to a directory outside git a reference), and the blocks are put
+in; the lines 0.1 wrote for these sources go only where they are exactly as it wrote them.
 
 ## Reserved names
 

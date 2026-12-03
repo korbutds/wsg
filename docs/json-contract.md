@@ -481,6 +481,57 @@ open sessions keeping the old instructions.
 | `taskFiles` | the files only a task has, kept as plain files, the `repo` pointer included |
 | `blockers` | `{worktrees: [{name, path}]}`: the worktrees that refuse it |
 
+### upgrade
+
+`wsg upgrade [<task>] [--ws <dir>]`: a task of wsg 0.1 (no `.claude/wsg.json`) becomes a task of the
+current format in place, the same directory and path. Stays: `notes.md`, `.claude-memory`,
+`.learnings`, the rules there are (byte for byte), the text of `AGENTS.md`, `CLAUDE.md` and `README.md`
+outside the generated blocks, the worktrees on their branches, the symlinks, every other file;
+nothing is fetched, no branch, worktree or commit is touched. Written: the state (`kind` `task`,
+version 2, `status` `open`, `created` the directory's birth date, `title` the first `# ` heading of
+`AGENTS.md`, else of `CLAUDE.md`, else the slug), each source found in the directory taken as it is:
+a top-level directory whose `.git` is a file is a worktree of the repository git names (`path` that
+checkout, `branch` the one checked out, `base` the same, `start` `attach`); a top-level symlink to
+the root of a git repository is a link; one to a directory outside git is a reference (its `note`
+from the 0.1 README table). A source's `target` comes from `mr-target-branch.txt` (the one the `repo`
+pointer names), else the README sources table, the `Layout` line or its rule, else the repository's
+default; its `verify` from its rule's `- Verification:` line, else the `Verification` bullet of
+`AGENTS.md`, else empty (`verifyMissing`, a warning). Then the generated blocks are rendered into the
+files as `wsg refresh` would, `settings.json` included (one that does not read, is no JSON object or
+is a symlink stays as it is, with a warning). The lines wsg 0.1 wrote for these sources — the `Layout`
+and `Verification` lines of `AGENTS.md`, the sources table, the line under it and the `Launch` section
+of `README.md`, the imports of `CLAUDE.md` — go when they are exactly as it wrote them, the block put
+where they were; a line that differs stays, with a warning. Made where nothing is: `AGENTS.md` (a
+directory with only `CLAUDE.md`, which then gets `@AGENTS.md` under its title), `.claude/settings.json`
+(the task template), `.claude/ws-kind`, a source's rule. A kept table row keeps its table whole, the
+block after it; a directory 0.1 listed in `additionalDirectories` by a path that leads to a source goes. One transaction under the
+task's lock (`busy`; a dry run takes none): a failure or a stop signal puts every file back.
+
+Refused, `invalid_input` with `result` present, the same document with `--dry-run` and without: a
+directory with `.claude/wsg.json` already (`legacy` `false`); an epic; an unknown `.claude/ws-kind`;
+a directory not right in `WS_ROOT`, or whose name is no slug; a worktree on a detached HEAD, of a
+repository that is gone, keeps git outside a checkout's `.git` or does not list it, one repository
+held twice (two worktrees, a worktree and a link) — each in `blockers.worktrees`; a symlink where it
+writes; a marker the render can't handle. Warnings, never refusals: a repository of its own in the
+directory (`.git` a directory) and any other symlink, left alone; a source without a verification
+command; a line of wsg 0.1 kept; a `process` of wsg 0.1, read as a task, its files kept; open
+sessions keeping the old instructions.
+
+`{workspace, slug, kind, legacy, title, changed, rewrites, creates, adopted, leftAlone, verifyMissing, blockers}`
+
+| Key | Value |
+|---|---|
+| `workspace`, `slug` | the directory, as on disk, and its name |
+| `kind` | `task`, or the kind of the workspace refused |
+| `legacy` | `true` for a workspace without `.claude/wsg.json` |
+| `title` | the task's title |
+| `changed` | `false` when the plan is refused |
+| `rewrites`, `creates` | the files rewritten and the files made, absolute, sorted |
+| `adopted` | `[{name, path, mode, branch, target, verify, reference}]`: the sources, in the order of the state |
+| `leftAlone` | `[{name, target}]`: what stays and is no source — a symlink and what it says, a repository of its own and its path |
+| `verifyMissing` | the names of the repositories with no verification command found |
+| `blockers` | `{worktrees: [{name, path, reason}]}`: the worktrees that refuse it; `reason` one of `detached`, `mainMissing`, `commonDir`, `unregistered`, `duplicate`, `refused` |
+
 ### context add, context note, context remove
 
 An epic's context (epics only: a task is `invalid_input`). The epic is written in one
