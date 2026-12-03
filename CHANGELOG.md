@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.9.10](https://github.com/korbutds/wsg/compare/v0.9.9...v0.9.10) (2026-12-03)
+
+
+### Features
+
+* wsg upgrade brings a 0.1 task to the current format in place ([#22](https://github.com/korbutds/wsg/issues/22)) ([59e3f7b](https://github.com/korbutds/wsg/commit/59e3f7b366199580250993336bb3694ba9ce4e7f))
+
 ## [0.9.9](https://github.com/korbutds/wsg/compare/v0.9.8...v0.9.9) (2026-11-30)
 
 
