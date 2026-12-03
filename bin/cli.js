@@ -1825,6 +1825,70 @@ async function cmdPromote(args) {
   return 0;
 }
 
+// `wsg upgrade [<task>]`: lib/upgrade.js. The task named (a slug or a path, or with --ws), else the one
+// you are in, a workspace of wsg 0.1, becomes a task of the current format in place. Planned with
+// nothing touched under its lock (a dry run takes none; the oldest workspaces have no .claude to hold
+// one), then applied in one transaction; a refused plan is the same document with --dry-run and without.
+async function cmdUpgrade(args) {
+  const { flags, pos } = parse(args, FLAGS.upgrade, 1);
+  if (pos[0] !== undefined && flags['--ws'] !== undefined) invalid(t('cli.extraArg', { arg: '--ws' }));
+  const found = targetWs(pos[0] !== undefined ? pos[0] : flags['--ws']);
+  if (!found) invalid(t('cli.notInWorkspace'));
+  const ws = fs.realpathSync.native(found.ws);
+  currentWs = ws;
+  const U = lib('upgrade');
+  const ui = lib('ui');
+  const dryRun = !!flags['--dry-run'];
+  // A workspace in the current format is refused by the plan, with nothing to lock for.
+  if (!dryRun && found.legacy && fs.existsSync(path.join(ws, '.claude'))) lock(ws);
+  let plan;
+  try {
+    plan = U.planUpgrade(ws, cfg);
+  } catch (e) {
+    if (e && e.name === 'Interrupted') {
+      if (J.active()) return J.fail('interrupted', t('cli.addCancelled'), { rollback: 'none' });
+      process.stderr.write(`\n${t('cli.addCancelled')}\n`);
+      return 130;
+    }
+    throw e;
+  }
+  const json = J.active();
+  const result = () => U.upgradeResult(plan);
+  if (json && plan.errors.length) return J.fail('invalid_input', plan.errors[0], { details: plan.errors, result: result(), warnings: plan.warnings });
+  if (dryRun && json) return J.succeed(result(), { warnings: plan.warnings });
+  if (dryRun) {
+    process.stdout.write(`${JSON.stringify({ ...result(), errors: plan.errors, warnings: plan.warnings }, null, 2)}\n`);
+    return plan.errors.length ? INVALID : 0;
+  }
+  if (plan.errors.length) {
+    for (const e of plan.errors) process.stderr.write(`wsg: ${e}\n`);
+    return INVALID;
+  }
+  if (!json) for (const w of plan.warnings) ui.warn(w);
+  guardPlatform();
+  try {
+    await U.applyUpgrade(plan);
+  } catch (e) {
+    if (e && e.name === 'Interrupted') {
+      if (json) return J.fail('interrupted', cancelled(e), { ...J.rollbackOf(e, ws), warnings: plan.warnings });
+      process.stderr.write(`${cancelled(e)}\n`);
+      return 130;
+    }
+    if (e && e.rollback) {
+      if (json) return J.fail('step_failed', String(e.message), { ...J.rollbackOf(e, ws), warnings: plan.warnings });
+      process.stderr.write(`wsg: ${String(e.message)}\n`);
+      return 1;
+    }
+    throw e;
+  }
+  if (json) return J.succeed(result(), { warnings: plan.warnings });
+  ui.head(t('upgrade.done', { name: plan.slug, title: plan.title }));
+  if (plan.adopted.length) ui.info(t('upgrade.adopted', { list: plan.adopted.map((a) => a.name).join(', ') }));
+  ui.info(t('upgrade.created', { list: plan.creates.map((f) => path.relative(ws, f)).join(', ') || '—' }));
+  ui.info(t('upgrade.next', { name: plan.slug }));
+  return 0;
+}
+
 // Every task of the epic refreshed after its change is written (generate.refreshEpicTasks), each under
 // its own lock; the caller holds the epic's. From here a stop signal stops only the refresh of the
 // tasks, and says so — the epic is not put back (lib/lock.js's handler would say it was). The tasks
@@ -2269,6 +2333,7 @@ const COMMANDS = {
   hide: cmdHide,
   move: cmdMove,
   promote: cmdPromote,
+  upgrade: cmdUpgrade,
   'install-skills': cmdInstallSkills,
   // The 0.1 spellings, kept for one release.
   '--check': cmdCheck,

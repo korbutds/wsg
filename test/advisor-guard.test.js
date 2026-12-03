@@ -717,6 +717,10 @@ const FINDINGS = [
   [bash(`${W} promote --dry-run --json`), true, 'promote --dry-run --json, the task you are in'],
   [bash(`${W} promote shop`), false, 'promote without --dry-run'],
   [bash(`${W} promote shop --title --dry-run`), false, '--title swallows --dry-run'],
+  [bash(`${W} upgrade shop --dry-run`), true, 'upgrade --dry-run only plans'],
+  [bash(`${W} upgrade --dry-run --json --ws shop`), true, 'upgrade --dry-run --json --ws'],
+  [bash(`${W} upgrade shop`), false, 'upgrade without --dry-run'],
+  [bash(`${W} upgrade --ws --dry-run`), false, '--ws swallows --dry-run'],
   [bash(`${W} help -h`), false, '-h is not a command'],
   // What a block reason suggests instead of a format with ( ) must pass.
   [bash('git for-each-ref --sort=-committerdate refs/heads'), true, 'branches by date'],
