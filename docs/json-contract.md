@@ -581,11 +581,23 @@ fails is in `tasks`.
 
 ### mcp add, mcp remove, mcp disable, mcp enable
 
-An epic's MCP servers for Claude Code (epics only: a task is `invalid_input`; so is
-`--agent codex` — "not supported yet"). The epic is written in one transaction under its lock — its
+An epic's MCP servers for Claude Code and Codex (epics only: a task is `invalid_input`).
+`--agent claude|codex` narrows `add`, `disable` and `enable` to one agent; another value is
+`invalid_input`. The epic is written in one transaction under its lock — its
 `.claude/wsg.json`, `.mcp.json` (the epic's servers, next to the owner's own entries, which are
-kept) and `.claude/settings.json` (`enabledMcpjsonServers`, `deniedMcpServers`, the owner's entries
-kept) — then every task of it is refreshed as in `context add`. A name the owner's `.mcp.json` has
+kept), `.claude/settings.json` (`enabledMcpjsonServers`, `deniedMcpServers`, the owner's entries
+kept) and the `# wsg:mcp` block of `.codex/config.toml` (the owner's text outside it kept; the
+file and its directory made when there was none, removed when the block was all of it) — then every
+task of it is refreshed as in `context add`. `add` without `--agent` of a server Codex can't take
+(`${...}` renaming a variable or in the command, an argument or the URL; a name the Codex config
+has; a name the owner's part of the epic's `.codex/config.toml` has) is added for Claude Code only,
+with a warning; with `--agent codex` it is `invalid_input`. `disable --agent codex` of a name the
+Codex config (`$CODEX_HOME/config.toml`, else `~/.codex/config.toml`) does not have is
+`invalid_input`; `disable` without `--agent` of such a name turns it off for Claude Code only, with
+a warning. A server of the epic left out of one workspace's block (the owner's part of that file
+has it) is a warning, not a refusal. An epic whose state a wsg without Codex support wrote is read with each
+Claude-only server meant for both agents where Codex can take it, once, and the state then names
+the servers it has decided in `mcpDecided`. A name the owner's `.mcp.json` has
 already is refused, never overwritten. `--env NAME=value` with a name that looks like a secret
 (`TOKEN`, `KEY`, `SECRET`, `PASSWORD`, `AUTH`, … as a whole name or a part between `_`, `-`, `.`)
 is `invalid_input`; an argument or a URL that looks like it carries one is a warning, naming the
@@ -599,22 +611,23 @@ that is not off change nothing: `ok` with a warning, `restartNeeded` `false`.
 | `workspace` | the epic |
 | `name` | the server's name as given (as the epic has it, for `remove`) |
 | `server` | the server added or removed, as in `mcp list`; `null` for `disable`, `enable` and a refused plan that got no further |
-| `disabled` | `{claude: [names]}`: the global servers the epic turns off, after the command (as they are, when refused) |
-| `files` | the epic's paths written or removed: `.mcp.json`, `.claude/settings.json`, `.claude/wsg.json`; `[]` when refused |
+| `disabled` | `{claude: [names], codex: [names]}`: the global servers the epic turns off for each agent, after the command (as they are, when refused); both keys always there |
+| `files` | the epic's paths written or removed: `.mcp.json`, `.claude/settings.json`, `.codex/config.toml`, `.claude/wsg.json`; `[]` when refused |
 | `settingsChanged` | whether the epic's `.claude/settings.json` changed |
-| `restartNeeded` | whether the epic's MCP servers changed at all: Claude Code reads them when a session starts |
+| `restartNeeded` | whether a running session of the epic or of an open task would start other servers now: a file of the epic other than its `.claude/wsg.json` changed, or a refresh of an open task would change its files. Claude Code and Codex read them when a session starts. `false` when refused |
 | `tasks` | as in `context add` |
 
 ### mcp list
 
-`{workspace, servers, disabled, global, missingEnv}`. Read-only.
+`{workspace, servers, disabled, global, missingEnv, codex}`. Read-only.
 
 | Key | Value |
 |---|---|
-| `servers` | `[{name, transport, command, args, url, env, bearerEnv, agents}]` in their order. `transport` `stdio` (`command`, `args`; `url` `null`) or `http` (`url`; `command` `null`, `args` `[]`). `env`: the names of the variables the server gets, never a value — neither one forwarded from the environment (`${NAME}` in `.mcp.json`) nor a literal given with `--env NAME=value`. `bearerEnv`: the name of the variable that holds an http server's token, or `null`. `agents`: `["claude"]` in this version |
-| `disabled` | `{claude: [names]}`: the global servers the epic turns off, any name Claude Code may know one by — `plugin:<plugin>:<server>` for a plugin's |
-| `global` | `{claude: [{name, transport}]}`: the servers of the user-scope Claude Code config (`$CLAUDE_CONFIG_DIR/.claude.json`, else `~/.claude.json`), names and transports only. Plugin servers and claude.ai connectors are not in that file, so not here: a UI that turns servers off takes a free-text name too |
+| `servers` | `[{name, transport, command, args, url, env, bearerEnv, agents}]` in their order. `transport` `stdio` (`command`, `args`; `url` `null`) or `http` (`url`; `command` `null`, `args` `[]`). `env`: the names of the variables the server gets, never a value — neither one forwarded from the environment (`${NAME}` in `.mcp.json`) nor a literal given with `--env NAME=value`. `bearerEnv`: the name of the variable that holds an http server's token, or `null`. `agents`: the agents the server is for, `["claude"]`, `["codex"]` or `["claude", "codex"]` |
+| `disabled` | `{claude: [names], codex: [names]}`: the global servers the epic turns off, per agent; both keys always there. For `claude`, any name Claude Code may know one by — `plugin:<plugin>:<server>` for a plugin's; for `codex`, names of the Codex config's servers (a name it no longer has is kept in the state but left out of the block, and `wsg check` warns) |
+| `global` | `{claude: [{name, transport}], codex: [{name, transport}]}`: the servers of the user-scope Claude Code config (`$CLAUDE_CONFIG_DIR/.claude.json`, else `~/.claude.json`) and of the Codex config (`$CODEX_HOME/config.toml`, else `~/.codex/config.toml`), names and transports only. Plugin servers and claude.ai connectors are not in the Claude Code file, so not here: a UI that turns servers off takes a free-text name too. For Codex, `[mcp_servers.<name>]` tables and dotted keys are read; `mcp_servers = {...}` as one inline value, Codex's system and managed layers and plugin servers are not |
 | `missingEnv` | the variables the epic's servers read that the environment wsg runs in has no value for |
+| `codex` | `{home, configFound}`: the Codex home wsg read (`$CODEX_HOME`, else `~/.codex`) and whether its `config.toml` is there |
 
 `command`, `args` and `url` are what the owner gave. A token typed into them by hand is in the
 result, and in `.mcp.json`, which every task's agent can read: `mcp add` warns about it; keep

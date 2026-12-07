@@ -260,15 +260,15 @@ behind. Epics only in this version.
 ## MCP
 
 MCP servers every task of the epic should have — a tracker, a database, docs — are the epic's,
-changed only through the commands below, from the epic session, after the owner's "ok". Claude Code
-only in this version:
+changed only through the commands below, from the epic session, after the owner's "ok". For Claude
+Code and Codex both, unless `--agent` names one:
 
 ```bash
-wsg mcp add <name> [--env A,B=value] [--dry-run] -- <command> [args...]
-wsg mcp add <name> --url URL [--bearer-env VAR] [--dry-run]
+wsg mcp add <name> [--env A,B=value] [--agent claude|codex] [--dry-run] -- <command> [args...]
+wsg mcp add <name> --url URL [--bearer-env VAR] [--agent claude|codex] [--dry-run]
 wsg mcp remove <name> [--dry-run]
-wsg mcp disable <name> [--dry-run]     # a global server, off in the epic and its tasks
-wsg mcp enable <name> [--dry-run]
+wsg mcp disable <name> [--agent claude|codex] [--dry-run]   # a global server, off in the epic and its tasks
+wsg mcp enable <name> [--agent claude|codex] [--dry-run]
 wsg mcp list
 ```
 
@@ -282,6 +282,21 @@ exactly that. A name the owner's `.mcp.json` has already is refused, never overw
 rendered into every task at once, as for the context; a busy task catches up at its next
 `wsg refresh` (`wsg refresh --tasks` here does all of them), and `wsg check` here names the tasks
 that are behind. A task made later gets the servers at `wsg new --epic`.
+
+For Codex the same servers go into a block between `# wsg:mcp` and `# /wsg:mcp` in the epic's and
+each task's own `.codex/config.toml`: a workspace is no git root, so Codex reads no parent's file,
+and each task needs its own. The owner's text outside the block stays as it is. A global server is
+turned off for Codex with `enabled = false`, and only one your Codex config (`$CODEX_HOME`, else
+`~/.codex`) has: Codex refuses its whole config for an entry it does not know, so `disable --agent
+codex` of another name is refused, and `disable` without `--agent` turns it off for Claude Code
+only. `add` without `--agent` puts a server in for Claude Code only, with a warning, when Codex
+can't take it as it is: `${...}` that renames a variable or sits in its command, an argument or the
+URL; a name your Codex config has (the two would merge); a name the owner's part of the epic's file
+has. `--agent codex` refuses such a server and says why. Codex reads a folder's `.codex/config.toml`
+only once it trusts that folder: the owner trusts each task folder in Codex once (wsg does not
+write `~/.codex/config.toml`); `wsg check` names the folders that are not trusted. A done task keeps
+its block as it was; `wsg check` still fails on one that turns off a server the Codex config no
+longer has, because Codex then starts nothing there.
 
 Secrets never go into the files. `--env NAME` forwards a variable by name — `${NAME}` in
 `.mcp.json`, which Claude Code fills from the environment it runs in; `--bearer-env VAR` sends an
@@ -298,7 +313,10 @@ Limits, say them to the owner when they matter:
 - A server that signs in with OAuth: authenticate it once in a terminal session (`/mcp`).
 - Plugin servers are turned off by `plugin:<plugin>:<server>`; whether a claude.ai connector can be
   turned off by name is not verified. `wsg mcp list` does not list either.
-- Codex: not yet (`--agent codex` is refused). Epics only.
+- Codex: a task folder Codex does not trust ignores the block, silently. wsg reads Codex's config
+  with a line scanner, not a full TOML parser: `mcp_servers = {...}` as one inline value, Codex's
+  system or managed layers and plugin servers are not seen. An older wsg (0.9.10, bundled with
+  wsg studio until it updates) leaves the blocks as they are until a newer wsg refreshes. Epics only.
 
 ## Adding a repository
 
