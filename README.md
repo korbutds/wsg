@@ -146,7 +146,7 @@ The commands the agent (or you) call:
 | `wsg promote [<task>] [--title T] [--dry-run] [--json]` | Turns a task into an epic in place: the same folder and path; notes, memory, settings, rules and the link sources stay, the state and `ws-kind` say epic (the task-only keys go, each said), the epic's files (`tasks.md`, `decisions.md`, `knowledge.md`, its rule and skills) are made where nothing is, the blocks are rendered for an epic. A workspace without `.claude/wsg.json` (wsg 0.1, or made by hand) gets a fresh epic state, each top-level symlink to a git repository taken as a link source. Refused: an epic, a task of one, an archived task, a task with a worktree (`wsg move <task> --epic <name> --new-epic` nests it instead) or a team. Everything is checked first; a failure or Ctrl+C puts everything back. No way back. |
 | `wsg upgrade [<task>] [--dry-run] [--json] [--ws SLUG\|PATH]` | Brings a task of wsg 0.1 (no `.claude/wsg.json`) to the current format in place: the same folder and path; notes, memory, rules, worktrees, links and chats stay, nothing is fetched and no branch is touched. Each worktree in the folder becomes a worktree source on its branch, each symlink to a repository a link, each symlink to a directory outside git a reference; targets and verification commands are read from the 0.1 files. The generated blocks are put into `AGENTS.md`, `CLAUDE.md` and `README.md`, and the lines 0.1 wrote for these sources go when they are exactly as it wrote them. Refused: a folder in the current format, an epic, a worktree on a detached HEAD or of a repository that is gone, one repository held twice. Everything is checked first; a failure or Ctrl+C puts everything back. |
 | `wsg context add <url\|path> [--id ID] [--title T] [--desc D]`, `wsg context note <id> (--text T\|--from FILE\|--from -) [--replace]`, `wsg context remove <id>`, `wsg context list` (each with `--ws E`, `--json`; the writes with `--dry-run`) | An epic's context: links, files copied into `context/`, notes. Its index — one line per item — is rendered into the epic's and every task's `AGENTS.md` in a `<!-- wsg:epic-context -->` block, at once; the agent opens an item only when it needs it. See [Epics](#epics). |
-| `wsg mcp add <name> [--env A,B=value] -- <command> [args...]`, `wsg mcp add <name> --url URL [--bearer-env VAR]`, `wsg mcp remove <name>`, `wsg mcp disable <name>`, `wsg mcp enable <name>`, `wsg mcp list` (each with `--ws E`, `--json`; the writes with `--dry-run`) | An epic's MCP servers for Claude Code: written into the epic's `.mcp.json` and enabled in the epic's and every task's `.claude/settings.json`, at once; `disable` turns a global server off there by name. Secrets by reference only (`${VAR}`). Codex not yet. See [Epics](#epics). |
+| `wsg mcp add <name> [--env A,B=value] -- <command> [args...]`, `wsg mcp add <name> --url URL [--bearer-env VAR]`, `wsg mcp remove <name>`, `wsg mcp disable <name>`, `wsg mcp enable <name>`, `wsg mcp list` (each with `--ws E`, `--json`; the writes with `--dry-run`) | An epic's MCP servers for Claude Code and Codex: for Claude Code written into the epic's `.mcp.json` and enabled in the epic's and every task's `.claude/settings.json`; for Codex a marked block in the epic's and every task's `.codex/config.toml`; at once. `disable` turns a global server off there by name. `--agent claude\|codex` narrows a command to one agent. Secrets by reference only (`${VAR}`). See [Epics](#epics). |
 | `wsg studio install [--dry-run] [--json]` | Installs the latest wsg studio (macOS, Apple silicon) into `/Applications`, or `~/Applications` when `/Applications` can't be written: downloaded over https from `korbutds/wsg-studio-releases`, checked against its sha256, unpacked with `ditto`, the old copy replaced (put back on a failure). Refused while Studio runs. A download made this way has no quarantine flag; one found is warned about with the `xattr` line to remove it. `--dry-run` fetches only the sha256 and prints the plan as JSON. See [Installation](#installation). |
 | `wsg guide [setup\|advisor\|teach\|epic]` | Prints a guide an agent follows: the setup dialogue, the advisor's procedure, teaching a team role a practice, or working in an epic. |
 | `wsg install-skills [--uninstall]` | Installs the `wsg-new` and `wsg-teach` skills into `~/.claude/skills` and the `wsg-advisor` agent into `~/.claude/agents` (or under `$CLAUDE_CONFIG_DIR`) and, when Codex is there, `~/.codex/agents` (or `$CODEX_HOME/agents`). Overwrites only files it wrote — they carry a marker — and refuses others with exit 1. `--uninstall` removes only its own files. |
@@ -277,9 +277,14 @@ $WS_ROOT/shop/
   task the server: it goes into the epic's `.mcp.json`, and the epic's and each task's
   `.claude/settings.json` enable it by name. `wsg mcp disable <name>` turns a global server off in
   the epic and its tasks (`deniedMcpServers`; a plugin's as `plugin:<plugin>:<server>`). The
-  owner's own entries in both files are kept. Secrets stay in your environment: `--env NAME` and
-  `--bearer-env VAR` put `${NAME}` into `.mcp.json`, a literal for a secret-looking name is refused,
-  and `wsg mcp list` names the variables your shell lacks. Claude Code only; see Limitations.
+  owner's own entries in both files are kept. For Codex the same servers go into a
+  `# wsg:mcp` block of the epic's and each task's own `.codex/config.toml` (Codex reads no parent's:
+  a workspace is no git root), and a global server Codex has is turned off there with
+  `enabled = false`. Codex reads that file only in a folder it trusts: trust each task folder in
+  Codex once. `--agent claude|codex` limits a command to one agent. Secrets stay in your
+  environment: `--env NAME` and `--bearer-env VAR` put `${NAME}` into `.mcp.json` (`env_vars`,
+  `bearer_token_env_var` for Codex), a literal for a secret-looking name is refused, and
+  `wsg mcp list` names the variables your shell lacks. See Limitations.
 - **Knowledge.** `knowledge.md` is the single source of truth, kept within 4 KiB and rewritten
   rather than appended to. A task never edits the epic's files: what the next task should know
   goes under `## For the epic` in the task's `notes.md`, dated, with evidence. When its work is
@@ -301,8 +306,13 @@ $WS_ROOT/shop/
 - **Check.** `wsg check` in the epic checks `knowledge.md` (a warning over 4 KiB, an error over
   8 KiB), the pointer rule, the `tasks.md` block, the skills and the tasks inside — a task whose
   state does not read, a done task whose `## For the epic` still has entries — and, with MCP
-  servers, `.mcp.json`, the tasks whose settings are behind, variables your shell lacks and a
-  server that takes the name of one in your user-scope config. In a task
+  servers, `.mcp.json`, the tasks whose settings or `.codex/config.toml` are behind, variables your
+  shell lacks, a server that takes the name of one in your user-scope config, and folders with a
+  Codex block that Codex does not trust. It fails on a `.codex/config.toml` where wsg's block turns
+  off a server your Codex config no longer has (Codex then refuses the whole file; done tasks and an
+  archived epic included), where the markers are broken or doubled, `mcp_servers` is set as one
+  inline value or keys follow the end marker (`wsg refresh` refuses the file then), and where the
+  owner's text defines a server of the epic. In a task
   (`wsg check shop/cart-fix`) it checks the link to the epic and the epic block of `AGENTS.md`, and
   its always-on budget counts what loads from the epic: its `CLAUDE.md` and rules without `paths:`.
 - **Moving a task.** A task made standalone, or in another epic, joins an epic with
@@ -362,7 +372,8 @@ what the generator owns: the blocks between `<!-- wsg:… -->` markers in `AGENT
 and `README.md` (in `AGENTS.md`, also the one-line advisor rule), `permissions.additionalDirectories` in `.claude/settings.json`, the `repo`
 pointer and `mr-target-branch.txt` (an epic has neither); in an epic and its tasks also the
 epic's MCP entries — its servers in the epic's `.mcp.json`, `enabledMcpjsonServers` and
-`deniedMcpServers` in `.claude/settings.json` — next to the owner's own, which stay. Text outside the markers — what the agent and you write — is
+`deniedMcpServers` in `.claude/settings.json`, the `# wsg:mcp` block of `.codex/config.toml` — next
+to the owner's own, which stay. Text outside the markers — what the agent and you write — is
 never touched, and other keys in `settings.json` are kept. `wsg refresh` re-renders them without
 attaching anything — for a workspace made by an earlier wsg. Details: [docs/conventions.md](docs/conventions.md).
 
@@ -603,8 +614,7 @@ shows you the text before writing it.
   checks this and the other behaviour wsg relies on against a real Claude Code; its header lists
   the steps.
 - `paths` in rules are untested for a repository attached via a symlink pointing outside.
-- **An epic's MCP servers.** Claude Code only; Codex is not supported yet (`--agent codex` is
-  refused). A running session keeps its servers: restart it after `wsg mcp`. In a terminal, the
+- **An epic's MCP servers.** A running session keeps its servers: restart it after `wsg mcp`. In a terminal, the
   epic's servers stay "Pending approval" in a task until that task's folder is trusted — trust is
   per task directory, a trusted epic does not carry over (observed with Claude Code 2.1.325,
   `test/smoke-claude.sh` step 8). Turning a global server off relies on `deniedMcpServers` in a
@@ -613,6 +623,22 @@ shows you the text before writing it.
   name is not verified, and `wsg mcp list` shows neither. `.mcp.json` and `wsg mcp list --json`
   carry the commands, arguments and URLs as given: keep tokens in variables. A server that signs
   in with OAuth needs one authentication in a terminal session.
+- **An epic's MCP servers in Codex.** Observed with Codex 0.171.0: Codex reads a project's
+  `.codex/config.toml` only in a folder it trusts, by the folder's real path, and ignores it
+  silently otherwise; trust is per folder, and with no git root a trusted epic does not carry over
+  to its tasks. wsg never writes `~/.codex/config.toml`: trust each folder in Codex, `wsg check`
+  names the ones that are not. `wsg mcp add` without `--agent` puts a server Codex can't take as
+  it is in for Claude Code only, with a warning: `${...}` that renames a variable or sits in a
+  command, argument or URL (Codex passes it as it is), a name your Codex config has (Codex would
+  merge the two tables), a name the owner's part of the epic's `.codex/config.toml` has. A name the
+  owner's part of a task's file has is not a reason to fall back: that task's block leaves the
+  server out, with a warning at each render. wsg reads TOML with a line scanner, not a full parser:
+  `mcp_servers = {...}` as one inline value in your Codex config is not seen, nor are Codex's
+  system or managed config layers or servers a Codex plugin brings; `wsg mcp list` does not list
+  those. Whether Codex itself ever writes into a project's `.codex/config.toml` is not verified: a
+  write inside wsg's block would be overwritten at the next render. A done task keeps its block as
+  its last render left it. wsg 0.9.10 and earlier (the one wsg studio bundles until it updates)
+  know no Codex block: their `refresh` leaves it as it is, stale, until a newer wsg renders it.
 - **A team shares one working copy.** Roles work in the same worktree, with no per-role worktree:
   two roles editing one file overwrite each other. The file ownership table in `plan.md` is the
   only protection, so parallel work needs rows that do not overlap.

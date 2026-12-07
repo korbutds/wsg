@@ -2101,11 +2101,12 @@ async function cmdContext(args) {
   return 0;
 }
 
-// `wsg mcp add|remove|disable|enable|list`: an epic's MCP servers for Claude Code (lib/mcp.js). A
-// write plans with nothing touched, writes the epic under its lock in one transaction — its state,
-// .mcp.json, its settings.json — then refreshes every task of the epic, each under its own lock, as
-// wsg context does. Epics only, Claude Code only in this version: --agent codex is refused. Values
-// never leave: results name the variables, never what they hold.
+// `wsg mcp add|remove|disable|enable|list`: an epic's MCP servers for Claude Code and Codex
+// (lib/mcp.js, lib/codex-mcp.js). A write plans with nothing touched, writes the epic under its lock
+// in one transaction — its state, .mcp.json, its settings.json, its .codex/config.toml — then
+// refreshes every task of the epic, each under its own lock, as wsg context does. Epics only.
+// --agent claude|codex narrows add, disable and enable to one agent. Values never leave: results
+// name the variables, never what they hold.
 async function cmdMcp(args) {
   const verb = args[0];
   const name = `mcp ${verb}`;
@@ -2123,9 +2124,8 @@ async function cmdMcp(args) {
   }
   const { flags, pos } = parse(words, FLAGS[name], verb === 'list' ? 0 : 1);
   if (verb !== 'list' && !pos[0]) invalid(t(`mcp.need.${verb}`));
-  if (flags['--agent'] !== undefined && flags['--agent'] !== 'claude') {
-    invalid(flags['--agent'] === 'codex' ? t('mcp.codexNotYet') : t('mcp.badAgent', { agent: flags['--agent'] }));
-  }
+  const agent = flags['--agent'];
+  if (agent !== undefined && agent !== 'claude' && agent !== 'codex') invalid(t('mcp.badAgent', { agent }));
   const found = targetWs(flags['--ws']);
   if (!found) invalid(t('cli.notInWorkspace'));
   if (found.legacy) invalid(t('cli.legacyWorkspace', { ws: found.ws }));
@@ -2160,19 +2160,19 @@ async function cmdMcp(args) {
     state = readEpic();
   }
   const global = M.globalClaude();
+  const globalCodex = lib('codex-mcp').globalCodex().servers.map((g) => g.name);
   const plan = verb === 'add'
-    ? M.planAdd(ws, state, pos[0], { argv, env: flags['--env'], url: flags['--url'], bearerEnv: flags['--bearer-env'], global })
-    : verb === 'remove' ? M.planRemove(ws, state, pos[0]) : M.planToggle(ws, state, pos[0], verb === 'disable', { global });
+    ? M.planAdd(ws, state, pos[0], { argv, env: flags['--env'], url: flags['--url'], bearerEnv: flags['--bearer-env'], agents: agent ? [agent] : undefined, global, globalCodex })
+    : verb === 'remove' ? M.planRemove(ws, state, pos[0]) : M.planToggle(ws, state, pos[0], verb === 'disable', { agent, global, globalCodex });
   // The result --json gives, plan or done: every key always there, the paths absolute.
-  const after = plan.next ? (plan.next.mcp || { disabled: { claude: [] } }) : null;
   const result = (tasks) => ({
     workspace: ws,
     name: plan.name,
     server: M.serverResult(plan.server),
-    disabled: { claude: after ? [...(after.disabled.claude || [])] : [...((state.mcp && state.mcp.disabled.claude) || [])] },
+    disabled: M.disabledResult(plan.next ? plan.next.mcp : state.mcp),
     files: plan.errors.length ? [] : plan.files.map((f) => path.join(ws, f)),
     settingsChanged: !plan.errors.length && plan.settingsChanged,
-    restartNeeded: !plan.errors.length && plan.changed,
+    restartNeeded: !plan.errors.length && plan.restartNeeded,
     tasks,
   });
   if (plan.errors.length) {
@@ -2215,12 +2215,12 @@ async function cmdMcp(args) {
   if (plan.changed) ui.head(t(`mcp.done.${verb}`, { name: plan.name, epic: state.slug }));
   else ui.ok(t('mcp.unchanged', { epic: state.slug }));
   reportTasks(tasks);
-  if (plan.changed) ui.info(t('mcp.restart'));
+  if (plan.restartNeeded) ui.info(t('mcp.restart'));
   return 0;
 }
 
-// `wsg mcp list` for people: the epic's servers, the global ones it turns off, the user-scope ones,
-// the variables this shell has no value for. Never a literal's value.
+// `wsg mcp list` for people: the epic's servers and their agents, per agent the global ones it turns
+// off and the user-scope ones, the variables this shell has no value for. Never a literal's value.
 function printMcpList(r, slug) {
   const ui = lib('ui');
   const out = (s) => process.stdout.write(`${s}\n`);
@@ -2229,10 +2229,12 @@ function printMcpList(r, slug) {
   for (const s of r.servers) {
     const what = s.transport === 'stdio' ? [s.command, ...s.args].join(' ') : s.url;
     const vars = s.transport === 'stdio' ? (s.env.length ? `  env: ${s.env.join(', ')}` : '') : (s.bearerEnv ? `  bearer: ${s.bearerEnv}` : '');
-    out(`${s.name.padEnd(width)}  ${s.transport.padEnd(5)}  ${what}${vars}`);
+    out(`${s.name.padEnd(width)}  ${s.transport.padEnd(5)}  ${what}${vars}  [${s.agents.join(', ')}]`);
   }
-  out(t('mcp.listDisabled', { list: r.disabled.claude.join(', ') || '—' }));
-  out(t('mcp.listGlobal', { list: r.global.claude.map((g) => `${g.name} [${g.transport}]`).join(', ') || '—' }));
+  for (const agent of ['claude', 'codex']) {
+    out(t('mcp.listDisabled', { agent, list: r.disabled[agent].join(', ') || '—' }));
+    out(t('mcp.listGlobal', { agent, list: r.global[agent].map((g) => `${g.name} [${g.transport}]`).join(', ') || '—' }));
+  }
   ui.dim(t('mcp.listPlugins'));
   if (r.missingEnv.length) ui.warn(t('mcp.listMissing', { list: r.missingEnv.join(', ') }));
 }
