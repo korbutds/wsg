@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.9.11](https://github.com/korbutds/wsg/compare/v0.9.10...v0.9.11) (2026-12-07)
+
+
+### Features
+
+* **mcp:** project MCP servers for Codex ([#24](https://github.com/korbutds/wsg/issues/24)) ([b69533f](https://github.com/korbutds/wsg/commit/b69533f993b29b510c2af8625715d377b84c4835))
+
 ## [0.9.10](https://github.com/korbutds/wsg/compare/v0.9.9...v0.9.10) (2026-12-03)
 
 
