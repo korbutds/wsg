@@ -151,19 +151,38 @@ console.log('\nthe scanner');
     fs.mkdirSync(home);
     fs.writeFileSync(path.join(home, 'config.toml'), '[mcp_servers.zeta]\ncommand = "z"\nenv = { T = "secret-value" }\n\n[mcp_servers.alpha]\nurl = "https://x/?token=secret-value"\n');
     const g = C.globalCodex({ CODEX_HOME: home, HOME: tmp });
-    assert.deepStrictEqual(g, { home, found: true, servers: [{ name: 'alpha', transport: 'http' }, { name: 'zeta', transport: 'stdio' }] });
+    assert.deepStrictEqual(g, { home, found: true, servers: [{ name: 'alpha', transport: 'http' }, { name: 'zeta', transport: 'stdio' }], trusted: [] });
     assert.doesNotMatch(JSON.stringify(g), /secret-value/);
   });
   it('globalCodex: no file gives none; without CODEX_HOME it is ~/.codex', () => {
-    assert.deepStrictEqual(C.globalCodex({ CODEX_HOME: path.join(tmp, 'nowhere'), HOME: tmp }), { home: path.join(tmp, 'nowhere'), found: false, servers: [] });
+    assert.deepStrictEqual(C.globalCodex({ CODEX_HOME: path.join(tmp, 'nowhere'), HOME: tmp }), { home: path.join(tmp, 'nowhere'), found: false, servers: [], trusted: [] });
     assert.strictEqual(C.globalCodex({ HOME: tmp }).home, path.join(tmp, '.codex'));
+  });
+  it('trustedProjects: [projects."<path>"] and the dotted form with trust_level = "trusted"; untrusted and other keys not', () => {
+    const text = [
+      '[projects."/w/shop"]', 'trust_level = "trusted"', '',
+      "[projects.'/w/shop/cart']", "trust_level = 'trusted' # mine", '',
+      '[projects."/w/other"]', 'trust_level = "untrusted"', '',
+      '[projects."/w/note"]', 'note = "trusted"', '',
+      '[mcp_servers.x]', 'command = "x"', 'projects."/w/top".trust_level = "trusted"', '',
+    ].join('\n');
+    assert.deepStrictEqual(C.trustedProjects(text), ['/w/shop', '/w/shop/cart']);
+    assert.deepStrictEqual(C.trustedProjects('projects."/w/top".trust_level = "trusted"\n'), ['/w/top']);
+    const q = '"'.repeat(3);
+    assert.deepStrictEqual(C.trustedProjects(`x = ${q}\n[projects."/w/fake"]\ntrust_level = "trusted"\n${q}\n`), []);
+  });
+  it('blockDisabled: the enabled = false names inside wsg\'s block only; none without a block or with broken markers', () => {
+    const text = `[mcp_servers.mine]\nenabled = false\n\n${BLOCK(wanted([STDIO], ['github', 'plugin:acme:docs']))}`;
+    assert.deepStrictEqual(C.blockDisabled(text), ['github', 'plugin:acme:docs']);
+    assert.deepStrictEqual(C.blockDisabled('[mcp_servers.mine]\nenabled = false\n'), []);
+    assert.deepStrictEqual(C.blockDisabled(`${C.BEGIN}\n[mcp_servers.a]\nenabled = false\n`), []);
   });
 }
 
 console.log('\nthe block in the owner\'s file');
 {
   const w = wanted([STDIO], ['github']);
-  it('no file, nothing to render: none made', () => assert.deepStrictEqual(render(null, wanted([])), { body: null, remove: false, changed: false, taken: [] }));
+  it('no file, nothing to render: none made', () => assert.deepStrictEqual(render(null, wanted([])), { body: null, remove: false, changed: false, taken: [], takenOff: [] }));
   it('no file: one with only the block', () => {
     const r = render(null, w);
     assert.strictEqual(r.body, BLOCK(w));
@@ -175,7 +194,7 @@ console.log('\nthe block in the owner\'s file');
     assert.ok(added.body.startsWith(owner));
     assert.strictEqual(added.body, `${owner}\n${BLOCK(w)}`);
   });
-  it('rendered again: nothing changes', () => assert.deepStrictEqual(render(added.body, w), { body: added.body, remove: false, changed: false, taken: [] }));
+  it('rendered again: nothing changes', () => assert.deepStrictEqual(render(added.body, w), { body: added.body, remove: false, changed: false, taken: [], takenOff: [] }));
   const edited = `${added.body}\n[profiles.fast]\nmodel = "o4-mini"\n`;
   it('the block replaced in place, the owner\'s text after it as it was', () => {
     const w2 = wanted([HTTP]);
@@ -187,8 +206,8 @@ console.log('\nthe block in the owner\'s file');
     assert.strictEqual(r.body, owner);
     assert.strictEqual(r.remove, false);
   });
-  it('the block was all of the file: the file goes', () => assert.deepStrictEqual(render(BLOCK(w), wanted([])), { body: null, remove: true, changed: true, taken: [] }));
-  it('a file without the block and nothing to render: left alone', () => assert.deepStrictEqual(render(owner, wanted([])), { body: null, remove: false, changed: false, taken: [] }));
+  it('the block was all of the file: the file goes', () => assert.deepStrictEqual(render(BLOCK(w), wanted([])), { body: null, remove: true, changed: true, taken: [], takenOff: [] }));
+  it('a file without the block and nothing to render: left alone', () => assert.deepStrictEqual(render(owner, wanted([])), { body: null, remove: false, changed: false, taken: [], takenOff: [] }));
   it('CRLF: the block written with CRLF too, the owner\'s lines as they were', () => {
     const crlf = owner.replace(/\n/g, '\r\n');
     const r = render(crlf, w);
@@ -203,15 +222,16 @@ console.log('\nthe block in the owner\'s file');
   it('half a block, or two: refused when there is something to render, left alone otherwise', () => {
     for (const text of [`${owner}# wsg:mcp\n`, `${owner}# /wsg:mcp\n`, `${BLOCK(w)}${BLOCK(w)}`, '# /wsg:mcp\n# wsg:mcp\n']) {
       assert.throws(() => render(text, w), /has half of wsg's block, or two/);
-      assert.deepStrictEqual(render(text, wanted([])), { body: null, remove: false, changed: false, taken: [] });
+      assert.deepStrictEqual(render(text, wanted([])), { body: null, remove: false, changed: false, taken: [], takenOff: [] });
     }
   });
-  it('a name the owner\'s part opens: left out of the block, said in taken — a server or a disabled one', () => {
+  it('a name the owner\'s part opens: left out of the block, said in taken (a server) or takenOff (a disabled one)', () => {
     const mine = '[mcp_servers.shopdb]\ncommand = "mine"\n';
     const r = render(mine, w);
-    assert.deepStrictEqual(r.taken, ['shopdb']);
+    assert.deepStrictEqual([r.taken, r.takenOff], [['shopdb'], []]);
     assert.strictEqual(r.body, `${mine}\n${BLOCK(wanted([], ['github']))}`);
-    assert.deepStrictEqual(render('[mcp_servers.github]\nenabled = false\n', w).taken, ['github']);
+    const off = render('[mcp_servers.github]\nenabled = false\n', w);
+    assert.deepStrictEqual([off.taken, off.takenOff], [[], ['github']]);
     assert.deepStrictEqual(render('[mcp_servers]\nshopdb = { command = "x" }\n', w).taken, ['shopdb']);
   });
   const DB = { name: 'db', transport: 'stdio', command: 'srv', args: [], env: [{ name: 'A', value: '1' }], agents: ['claude', 'codex'] };
@@ -234,7 +254,7 @@ console.log('\nthe block in the owner\'s file');
     });
   }
   it('a disabled global by a table the owner opens (an empty header): left out too', () => {
-    assert.deepStrictEqual(render('[mcp_servers.github]\n', wanted([DBV], ['github'])).taken, ['github']);
+    assert.deepStrictEqual(render('[mcp_servers.github]\n', wanted([DBV], ['github'])).takenOff, ['github']);
   });
   it('the owner\'s sub-table for a server of the block (after it): the block keeps the server', () => {
     const had = render(null, w).body;
@@ -247,7 +267,7 @@ console.log('\nthe block in the owner\'s file');
   });
   it('every name taken by the owner: no block added, a block there goes', () => {
     const mine = '[mcp_servers.shopdb]\ncommand = "mine"\n[mcp_servers.github]\nenabled = false\n';
-    assert.deepStrictEqual(render(mine, w), { body: null, remove: false, changed: false, taken: ['shopdb', 'github'] });
+    assert.deepStrictEqual(render(mine, w), { body: null, remove: false, changed: false, taken: ['shopdb'], takenOff: ['github'] });
     const had = render(mine.replace('github', 'other'), w).body;
     const r = render(had.replace('[mcp_servers.other]', '[mcp_servers.github]'), w);
     assert.strictEqual(r.body, mine);

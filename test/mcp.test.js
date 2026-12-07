@@ -1121,6 +1121,132 @@ const MCP = { servers: [STDIO, HTTP], disabled: { claude: ['github', 'plugin:acm
     });
   }
 
+  console.log('\nwsg check: the Codex block, ghosts, the owner\'s text, drift, trust');
+  {
+    const { env: env0, ep } = epicRoot('check-codex-root');
+    const cxHome = path.join(tmp, 'codex-home-check');
+    fs.mkdirSync(cxHome);
+    const cxConfig = path.join(cxHome, 'config.toml');
+    const GLOBAL = '[mcp_servers.github]\ncommand = "gh"\n\n[mcp_servers.slack]\nurl = "https://slack.example.com/mcp"\n';
+    fs.writeFileSync(cxConfig, GLOBAL);
+    const env = { ...env0, CODEX_HOME: cxHome, SHOP_DB_TOKEN: 'x' };
+    for (const slug of ['cart', 'old']) newTask(env, slug);
+    const cart = path.join(ep, 'cart');
+    const old = path.join(ep, 'old');
+    const toml = (ws) => path.join(ws, '.codex', 'config.toml');
+    const items = (ws, e = env) => {
+      const j = jsonOf(wsg(['check', ws, '--json'], { env: e }));
+      return j.result.sections.flatMap((x) => x.items.map((x2) => `${x2.level} ${x2.text}`));
+    };
+    const has = (list, re) => list.some((l) => re.test(l));
+    const trust = (paths) => fs.writeFileSync(cxConfig, `${GLOBAL}${paths.map((p) => `\n[projects.${JSON.stringify(p)}]\ntrust_level = "trusted"\n`).join('')}`);
+    wsg(['mcp', 'add', 'shopdb', '--env', 'SHOP_DB_TOKEN', '--ws', 'shop', '--', 'srv'], { env });
+    wsg(['mcp', 'disable', 'github', '--ws', 'shop'], { env });
+    wsg(['close', 'shop/old'], { env });
+    const untrusted = items(ep);
+    it('untrusted folders with a block: one warning naming the epic and the open task, not the done one', () => {
+      const l = untrusted.find((x) => /Codex does not trust/.test(x));
+      assert.ok(l, untrusted.join('\n'));
+      assert.match(l, /^warn Codex does not trust the folder of the epic, task cart: Codex ignores a project's \.codex\/config\.toml until the folder is trusted: trust it in Codex once .*wsg does not write ~\/\.codex\/config\.toml/);
+      assert.ok(!/task old/.test(l));
+    });
+    it('the epic: an ok line for Codex and the Codex trust note', () => {
+      assert.ok(has(untrusted, /^ok MCP for Codex: 1 server of the epic, 1 global turned off/), untrusted.join('\n'));
+      assert.ok(has(untrusted, /^info in Codex, a folder's \.codex\/config\.toml counts only once Codex trusts that folder/));
+    });
+    it('the task\'s own check: this folder, by its real path', () => {
+      assert.ok(has(items(cart), new RegExp(`^warn Codex does not trust this folder \\(${fs.realpathSync(cart).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\)`)));
+    });
+    trust([fs.realpathSync(ep), fs.realpathSync(cart)]);
+    const clean = items(ep);
+    it('trusted, up to date: no warning or failure about MCP or Codex', () => {
+      assert.ok(!has(clean, /^(warn|fail) .*(MCP|Codex|codex)/), clean.join('\n'));
+      assert.ok(!has(items(cart), /^(warn|fail) .*(MCP|Codex|codex)/));
+    });
+    it('no Codex config at all: no trust warning', () => {
+      const e = { ...env, CODEX_HOME: path.join(tmp, 'no-codex-here') };
+      assert.ok(!has(items(cart, e), /Codex does not trust/));
+    });
+
+    // The owner's own table for the global server the epic turns off: theirs, not a failure.
+    const cartBlock = read(toml(cart));
+    fs.writeFileSync(toml(cart), `[mcp_servers.github]\nenabled = false\n\n${cartBlock}`);
+    const offRefresh = jsonOf(wsg(['refresh', '--json', '--ws', cart], { env }));
+    it('the owner\'s table for a global server the epic turns off: refresh says so apart, check does not fail', () => {
+      assert.strictEqual(offRefresh.ok, true);
+      assert.ok(offRefresh.warnings.some((w) => /has its own entry for github, which the epic turns off for Codex/.test(w)), offRefresh.warnings.join('\n'));
+      assert.ok(!offRefresh.warnings.some((w) => /the epic's MCP server github is left out/.test(w)));
+      assert.ok(!read(toml(cart)).slice(read(toml(cart)).indexOf('# wsg:mcp')).includes('github'));
+      const l = items(cart);
+      assert.ok(!has(l, /^fail .*(MCP|Codex|codex)/), l.join('\n'));
+    });
+    fs.writeFileSync(toml(cart), cartBlock);
+
+    // Drift: the task's block edited by hand.
+    const cartText = read(toml(cart));
+    fs.writeFileSync(toml(cart), cartText.replace('command = "srv"', 'command = "edited"'));
+    it('a task\'s block edited by hand: named in the epic\'s check, warned in its own', () => {
+      assert.ok(has(items(ep), /^warn tasks without the epic's MCP servers as they are now in their \.codex\/config\.toml: cart — run wsg refresh --tasks here/), items(ep).join('\n'));
+      assert.ok(has(items(cart), /^warn \.codex\/config\.toml is not the epic's MCP servers for Codex as they are now — run wsg refresh/));
+    });
+    fs.writeFileSync(toml(cart), cartText);
+
+    // A ghost: the global server goes from the Codex config, the blocks still turn it off.
+    fs.writeFileSync(cxConfig, read(cxConfig).replace('[mcp_servers.github]\ncommand = "gh"\n\n', ''));
+    // The done task's block, as the last render left it before it was closed.
+    fs.mkdirSync(path.join(old, '.codex'), { recursive: true });
+    fs.writeFileSync(toml(old), read(toml(ep)));
+    const ghost = items(ep);
+    it('ghost: an enabled = false for a name the Codex config lacks fails, in the epic and every task, a done one too', () => {
+      for (const where of ['', 'cart/', 'old/']) {
+        assert.ok(ghost.some((l) => l.startsWith(`fail ${where}.codex/config.toml: wsg's block turns off github for Codex (enabled = false), but your Codex config`)), `${where}\n${ghost.join('\n')}`);
+      }
+    });
+    it('and the intent itself is stale: a warning with the way out', () => {
+      assert.ok(has(ghost, /^warn MCP: turned off for Codex, but your Codex config has no server by that name now: github — .*wsg mcp enable <name> --agent codex/), ghost.join('\n'));
+    });
+    it('the done task\'s own check fails on it too', () => assert.ok(has(items(old), /^fail \.codex\/config\.toml: wsg's block turns off github/)));
+    it('wsg check exits 1 on it', () => assert.strictEqual(wsg(['check', ep], { env }).code, 1));
+    wsg(['refresh', '--ws', ep], { env });
+    wsg(['refresh', '--ws', cart], { env });
+    it('a refresh takes the ghost out of the open workspaces', () => {
+      assert.ok(!read(toml(ep)).includes('github'));
+      assert.ok(!has(items(cart), /turns off github/));
+    });
+    fs.rmSync(path.join(old, '.codex'), { recursive: true });
+    setState(ep, (st) => ({ ...st, mcp: { ...st.mcp, disabled: { claude: ['github'] } } }));
+
+    // The owner's text defines a server of the epic: refused where wsg would open it twice.
+    fs.writeFileSync(toml(cart), `[mcp_servers.shopdb]\ncommand = "mine"\n\n${read(toml(cart))}`);
+    it('the owner\'s part defines a server of the epic: a failure naming it', () => {
+      assert.ok(has(items(cart), /^fail .*\.codex\/config\.toml defines the epic's MCP server shopdb outside wsg's block/), items(cart).join('\n'));
+    });
+    fs.writeFileSync(toml(cart), '# wsg:mcp\n# wsg:mcp\n[mcp_servers.shopdb]\ncommand = "srv"\n# /wsg:mcp\n');
+    it('two begin markers: a failure, refresh refuses', () => {
+      const l = items(cart);
+      assert.ok(has(l, /^fail .*has half of wsg's block, or two.* — wsg refresh refuses this workspace until then/), l.join('\n'));
+    });
+    fs.writeFileSync(toml(cart), 'mcp_servers = { notes = { command = "n" } }\n');
+    it('mcp_servers as one inline value: a failure', () => assert.ok(has(items(cart), /^fail .*sets mcp_servers as one value/)));
+    wsg(['refresh', '--ws', cart], { env });
+    fs.writeFileSync(toml(cart), 'model = "o3"\n');
+    wsg(['refresh', '--ws', cart], { env });
+    fs.appendFileSync(toml(cart), 'stray = 1\n');
+    it('keys right after the block: a failure', () => assert.ok(has(items(cart), /^fail .*keys right after the # \/wsg:mcp line/), items(cart).join('\n')));
+
+    // An archived epic is left as it is: only an entry that stops Codex there is said.
+    setState(ep, (st) => ({ ...st, version: 4, archive: { date: '2026-12-01', sources: [], cascade: [] } }));
+    fs.writeFileSync(cxConfig, '[mcp_servers.slack]\nurl = "https://slack.example.com/mcp"\n');
+    fs.writeFileSync(toml(ep), read(toml(ep)).replace('command = "srv"', 'command = "edited"').replace('# /wsg:mcp', '\n[mcp_servers.gone]\nenabled = false\n# /wsg:mcp'));
+    const arch = items(ep);
+    it('an archived epic: a ghost in its block still fails', () => assert.ok(has(arch, /^fail \.codex\/config\.toml: wsg's block turns off gone/), arch.join('\n')));
+    it('an archived epic: no drift or trust warning for its own file, no ok line for Codex', () => {
+      assert.ok(!has(arch, /^warn \.codex\/config\.toml is not/), arch.join('\n'));
+      assert.ok(!has(arch, /Codex does not trust .*the epic/), arch.join('\n'));
+      assert.ok(!has(arch, /^ok MCP for Codex/), arch.join('\n'));
+    });
+  }
+
   console.log('\nthe render helpers');
   {
     it('mergeList: an owner\'s denied entry with more keys than serverName is never taken as wsg\'s', () => {
