@@ -337,9 +337,10 @@ const MCP = { servers: [STDIO, HTTP], disabled: { claude: ['github', 'plugin:acm
     const lj = jsonOf(list);
     it('list: the servers, disabled, the user-scope names and transports', () => {
       assert.strictEqual(list.code, 0, list.all);
-      assert.deepStrictEqual(Object.keys(lj.result), ['workspace', 'servers', 'disabled', 'global', 'missingEnv']);
-      assert.deepStrictEqual(lj.result.global, { claude: [{ name: 'github', transport: 'stdio' }, { name: 'shopdb', transport: 'http' }] });
-      assert.deepStrictEqual(lj.result.disabled, { claude: [] });
+      assert.deepStrictEqual(Object.keys(lj.result), ['workspace', 'servers', 'disabled', 'global', 'missingEnv', 'codex']);
+      assert.deepStrictEqual(lj.result.global, { claude: [{ name: 'github', transport: 'stdio' }, { name: 'shopdb', transport: 'http' }], codex: [] });
+      assert.deepStrictEqual(lj.result.disabled, { claude: [], codex: [] });
+      assert.deepStrictEqual(lj.result.codex, { home: codexHome, configFound: false });
       assert.deepStrictEqual(lj.result.missingEnv, []);
     });
     it('missingEnv: a variable this environment has no value for', () => {
@@ -356,7 +357,8 @@ const MCP = { servers: [STDIO, HTTP], disabled: { claude: ['github', 'plugin:acm
     });
     it('disable: a plugin\'s server by plugin:<plugin>:<server>, denied in the epic and its tasks', () => {
       assert.strictEqual(dis.code, 0, dis.all);
-      assert.deepStrictEqual(jsonOf(dis).result.disabled, { claude: ['plugin:acme:docs'] });
+      assert.deepStrictEqual(jsonOf(dis).result.disabled, { claude: ['plugin:acme:docs'], codex: [] });
+      assert.ok(jsonOf(dis).warnings.some((w) => /Codex config has no server plugin:acme:docs: turned off for Claude Code only/.test(w)));
       assert.deepStrictEqual(settingsOf(path.join(ep, 'cart')).deniedMcpServers, [{ serverName: 'plugin:acme:docs' }]);
     });
     it('remove: gone from .mcp.json and the settings of the epic and its tasks', () => {
@@ -403,7 +405,7 @@ const MCP = { servers: [STDIO, HTTP], disabled: { claude: ['github', 'plugin:acm
       assert.strictEqual(snapshot(), before);
     };
     const cases = [
-      ['--agent codex on disable', ['mcp', 'disable', 'github', '--agent', 'codex', '--ws', 'shop'], /Codex MCP is not supported yet/],
+      ['--agent codex on disable of a name the Codex config lacks', ['mcp', 'disable', 'github', '--agent', 'codex', '--ws', 'shop'], /Codex config \(config\.toml in \$CODEX_HOME, else ~\/\.codex\) has no server github/],
       ['a renamed variable with --agent codex', ['mcp', 'add', 'x', '--env', 'A=${B}', '--agent', 'codex', '--ws', 'shop', '--', 'srv'], /A of x takes another variable's value .* --agent claude/],
       ['${...} in an argument with --agent codex', ['mcp', 'add', 'x', '--agent', 'codex', '--ws', 'shop', '--', 'srv', '--token', '${SHOP_T}'], /x has \$\{\.\.\.\} in its args: .* --agent claude/],
       ['${...} in the command with --agent codex', ['mcp', 'add', 'x', '--agent', 'codex', '--ws', 'shop', '--', '${HOME}/bin/srv'], /x has \$\{\.\.\.\} in its command/],
@@ -845,6 +847,63 @@ const MCP = { servers: [STDIO, HTTP], disabled: { claude: ['github', 'plugin:acm
       for (const ws of [ep, cart, path.join(ep, 'checkout')]) assert.deepStrictEqual(jsonOf(wsg(['refresh', '--dry-run', '--ws', ws], { env })).files, [], ws);
     });
 
+    // A global server turned off: for both when Codex knows it.
+    const dis = wsg(['mcp', 'disable', 'github', '--ws', 'shop', '--json'], { env });
+    it('disable without --agent, a name the Codex config has: off for both, enabled = false in every block', () => {
+      assert.strictEqual(dis.code, 0, dis.all);
+      assert.deepStrictEqual(jsonOf(dis).result.disabled, { claude: ['github'], codex: ['github'] });
+      for (const ws of [ep, cart]) assert.ok(read(toml(ws)).includes('[mcp_servers.github]\nenabled = false\n'), ws);
+      assert.deepStrictEqual(settingsOf(cart).deniedMcpServers, [{ serverName: 'github' }]);
+      assert.ok(!dis.all.includes('hidden-value-8'));
+    });
+    const before = JSON.stringify([read(stateFile(ep)), read(toml(ep)), read(toml(cart))]);
+    const ghost = wsg(['mcp', 'disable', 'slack', '--agent', 'codex', '--ws', 'shop', '--json'], { env });
+    it('disable --agent codex of a name the Codex config lacks: invalid_input, nothing changed', () => {
+      assert.strictEqual(ghost.code, 2, ghost.all);
+      assert.strictEqual(jsonOf(ghost).error.code, 'invalid_input');
+      assert.match(jsonOf(ghost).error.message, /has no server slack/);
+      assert.strictEqual(JSON.stringify([read(stateFile(ep)), read(toml(ep)), read(toml(cart))]), before);
+    });
+    const skipped = jsonOf(wsg(['mcp', 'disable', 'slack', '--ws', 'shop', '--json'], { env }));
+    it('disable without --agent of a name Codex lacks: Claude Code only, with a notice; no ghost entry', () => {
+      assert.strictEqual(skipped.ok, true);
+      assert.deepStrictEqual(skipped.result.disabled, { claude: ['github', 'slack'], codex: ['github'] });
+      assert.ok(skipped.warnings.some((w) => /turned off for Claude Code only/.test(w)));
+      assert.ok(!read(toml(ep)).includes('slack'));
+    });
+    const en = jsonOf(wsg(['mcp', 'enable', 'github', '--agent', 'codex', '--ws', 'shop', '--json'], { env }));
+    it('enable --agent codex: on again in Codex only', () => {
+      assert.strictEqual(en.ok, true);
+      assert.deepStrictEqual(en.result.disabled, { claude: ['github', 'slack'], codex: [] });
+      assert.ok(!read(toml(cart)).includes('github'));
+      assert.ok(!('codex' in stateOf(ep).mcp.disabled));
+    });
+    it('a name turned off for Codex can\'t be the epic\'s own', () => {
+      wsg(['mcp', 'disable', 'github', '--agent', 'codex', '--ws', 'shop'], { env });
+      assert.match(wsg(['mcp', 'add', 'github', '--ws', 'shop', '--', 'srv'], { env }).err, /a global server the epic turns off/);
+    });
+    const list = jsonOf(wsg(['mcp', 'list', '--ws', 'shop', '--json'], { env }));
+    it('list --json: per agent the names turned off, Codex\'s global servers, where its config is', () => {
+      assert.deepStrictEqual(list.result.disabled, { claude: ['github', 'slack'], codex: ['github'] });
+      assert.deepStrictEqual(list.result.global.codex, [{ name: 'github', transport: 'stdio' }]);
+      assert.deepStrictEqual(list.result.codex, { home: cxHome, configFound: true });
+      assert.ok(!JSON.stringify(list).includes('hidden-value-8'));
+    });
+    const plain = wsg(['mcp', 'list', '--ws', 'shop'], { env });
+    it('list for people: the agents of each server, a line per agent', () => {
+      assert.match(plain.out, /shopdb .*\[claude, codex\]/);
+      assert.match(plain.out, /tracker .*\[claude\]/);
+      assert.match(plain.out, /turned off \(claude\): github, slack/);
+      assert.match(plain.out, /turned off \(codex\): github/);
+      assert.match(plain.out, /user scope \(codex\): github \[stdio\]/);
+    });
+    // The Codex config lost the server: the render writes no ghost entry.
+    fs.writeFileSync(cxConfig, 'model = "o3"\n');
+    wsg(['refresh', '--ws', ep], { env });
+    it('a name turned off that the Codex config no longer has: not rendered', () => {
+      assert.ok(!read(toml(ep)).includes('github'));
+      assert.deepStrictEqual(stateOf(ep).mcp.disabled.codex, ['github']);
+    });
     // A global Codex server added later by the name of the epic's: left out for Codex, with a warning.
     fs.writeFileSync(cxConfig, 'model = "o3"\n\n[mcp_servers.shopdb]\nurl = "https://global.example.com/mcp"\n');
     const later = jsonOf(wsg(['refresh', '--tasks', '--json', '--ws', ep], { env }));
