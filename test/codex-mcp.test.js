@@ -269,6 +269,50 @@ console.log('\nthe block in the owner\'s file');
   });
 }
 
-fs.rmSync(tmp, { recursive: true, force: true });
-console.log(failed === 0 ? `\n${passed} checks passed\n` : `\nfailed: ${failed}, ${passed} passed\n`);
-process.exit(failed === 0 ? 0 : 1);
+(async () => {
+  console.log('\nrollback: the .codex directory a run made');
+  {
+    const G = require(path.join(ROOT, 'lib', 'generate.js'));
+    const ws = path.join(tmp, 'ws-rollback');
+    fs.mkdirSync(ws);
+    const file = { rel: C.CODEX_CONFIG, body: BLOCK(wanted([STDIO])), changed: true, create: true, mkdir: true };
+    const run = async (r) => {
+      try {
+        await G.guarded((txn) => {
+          const j = G.journal();
+          txn.addRestore(ws, j);
+          G.applyRender(ws, { files: [file], pointer: undefined, warnings: [] }, j);
+          throw new Error('boom after the write');
+        }, 'rolling back');
+      } catch (e) {
+        r.e = e;
+      }
+    };
+    const r1 = {};
+    await run(r1);
+    it('a failure after .codex/config.toml was written: rollback done, the file and the directory gone', () => {
+      assert.strictEqual(r1.e && r1.e.rollback, 'done');
+      assert.ok(!fs.existsSync(path.join(ws, '.codex')));
+    });
+    fs.mkdirSync(path.join(ws, '.codex'));
+    fs.writeFileSync(path.join(ws, '.codex', 'other.toml'), 'x = 1\n');
+    const r2 = {};
+    await run(r2);
+    it('a .codex that was there already stays, with the owner\'s files in it', () => {
+      assert.strictEqual(r2.e && r2.e.rollback, 'done');
+      assert.ok(!fs.existsSync(path.join(ws, C.CODEX_CONFIG)));
+      assert.strictEqual(fs.readFileSync(path.join(ws, '.codex', 'other.toml'), 'utf8'), 'x = 1\n');
+    });
+    it('a journal whose directory is gone again counts as untouched: rollback none', () => {
+      const j = G.journal();
+      j.dirs.push(path.join(ws, 'never-made'));
+      const txn = G.transaction();
+      txn.addRestore(ws, j);
+      assert.strictEqual(txn.changed, false);
+    });
+  }
+
+  fs.rmSync(tmp, { recursive: true, force: true });
+  console.log(failed === 0 ? `\n${passed} checks passed\n` : `\nfailed: ${failed}, ${passed} passed\n`);
+  process.exit(failed === 0 ? 0 : 1);
+})();

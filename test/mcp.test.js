@@ -22,14 +22,17 @@ const M = require(path.join(ROOT, 'lib', 'mcp.js'));
 const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'wsg-mcp-')));
 const home = path.join(tmp, 'home');
 const claudeDir = path.join(tmp, 'claude-config');
+const codexHome = path.join(tmp, 'codex-home');
 fs.mkdirSync(home);
 fs.mkdirSync(claudeDir);
+fs.mkdirSync(codexHome);
 const ENV = {
   PATH: process.env.PATH,
   HOME: home,
   WSG_LANG: 'en',
   WSG_CONFIG: path.join(tmp, 'no-config'),
   CLAUDE_CONFIG_DIR: claudeDir,
+  CODEX_HOME: codexHome,
   WSG_NO_LAUNCH: '1',
 };
 const wsg = (args, { cwd = tmp, env = {}, input = '' } = {}) => {
@@ -134,8 +137,8 @@ const MCP = { servers: [STDIO, HTTP], disabled: { claude: ['github', 'plugin:acm
     setJson(settingsFile(ep), (s) => ({ ...s, enabledMcpjsonServers: ['notes'], deniedMcpServers: [{ serverName: 'slack' }, { serverUrl: 'https://*.example.org/*' }], model: 'x' }));
     setState(ep, (s) => ({ ...s, mcp: MCP }));
     const dry = jsonOf(wsg(['refresh', '--dry-run', '--ws', ep], { env }));
-    it('a dry run of the epic lists .mcp.json, the settings and the state, settingsChanged', () => {
-      assert.deepStrictEqual([...dry.files].sort(), ['.claude/settings.json', '.claude/wsg.json', '.mcp.json']);
+    it('a dry run of the epic lists .mcp.json, the settings, the state and the Codex config, settingsChanged', () => {
+      assert.deepStrictEqual([...dry.files].sort(), ['.claude/settings.json', '.claude/wsg.json', '.codex/config.toml', '.mcp.json']);
       assert.strictEqual(dry.settingsChanged, true);
     });
     const r = wsg(['refresh', '--ws', ep], { env });
@@ -302,7 +305,7 @@ const MCP = { servers: [STDIO, HTTP], disabled: { claude: ['github', 'plugin:acm
       assert.strictEqual(dry.code, 0, dry.all);
       assert.strictEqual(dj.command, 'mcp add');
       assert.strictEqual(dj.dryRun, true);
-      assert.deepStrictEqual(dj.result.files.map((f) => path.relative(ep, f)).sort(), ['.claude/settings.json', '.claude/wsg.json', '.mcp.json']);
+      assert.deepStrictEqual(dj.result.files.map((f) => path.relative(ep, f)).sort(), ['.claude/settings.json', '.claude/wsg.json', '.codex/config.toml', '.mcp.json']);
       assert.ok(!exists(path.join(ep, '.mcp.json')));
       assert.ok(!('mcp' in stateOf(ep)));
       assert.deepStrictEqual(dj.result.tasks.map((x) => [x.task, x.refreshed, x.code]), [['cart', false, null], ['held', false, null], ['old', false, 'done']]);
@@ -311,7 +314,7 @@ const MCP = { servers: [STDIO, HTTP], disabled: { claude: ['github', 'plugin:acm
     const aj = jsonOf(add);
     it('add: ok, the server with its variables by name, restartNeeded, settingsChanged', () => {
       assert.strictEqual(add.code, 0, add.all);
-      assert.deepStrictEqual(aj.result.server, { name: 'shopdb', transport: 'stdio', command: 'npx', args: ['-y', 'shop-db-mcp', '--json'], url: null, env: ['SHOP_DB_TOKEN', 'SHOP_REGION'], bearerEnv: null, agents: ['claude'] });
+      assert.deepStrictEqual(aj.result.server, { name: 'shopdb', transport: 'stdio', command: 'npx', args: ['-y', 'shop-db-mcp', '--json'], url: null, env: ['SHOP_DB_TOKEN', 'SHOP_REGION'], bearerEnv: null, agents: ['claude', 'codex'] });
       assert.strictEqual(aj.result.restartNeeded, true);
       assert.strictEqual(aj.result.settingsChanged, true);
     });
@@ -362,6 +365,8 @@ const MCP = { servers: [STDIO, HTTP], disabled: { claude: ['github', 'plugin:acm
       assert.ok(!('enabledMcpjsonServers' in settingsOf(ep)));
       assert.ok(!('enabledMcpjsonServers' in settingsOf(path.join(ep, 'cart'))));
       assert.deepStrictEqual(stateOf(ep).mcp, { servers: [], disabled: { claude: ['plugin:acme:docs'] } });
+      assert.ok(!exists(path.join(ep, '.codex', 'config.toml')));
+      assert.ok(!exists(path.join(ep, 'cart', '.codex', 'config.toml')));
     });
     const en = wsg(['mcp', 'enable', 'plugin:acme:docs', '--ws', 'shop', '--json'], { env });
     it('enable: the name goes, and with it the mcp key and the snapshots', () => {
@@ -398,8 +403,11 @@ const MCP = { servers: [STDIO, HTTP], disabled: { claude: ['github', 'plugin:acm
       assert.strictEqual(snapshot(), before);
     };
     const cases = [
-      ['--agent codex', ['mcp', 'add', 'x', '--agent', 'codex', '--ws', 'shop', '--', 'srv'], /Codex MCP is not supported yet/],
       ['--agent codex on disable', ['mcp', 'disable', 'github', '--agent', 'codex', '--ws', 'shop'], /Codex MCP is not supported yet/],
+      ['a renamed variable with --agent codex', ['mcp', 'add', 'x', '--env', 'A=${B}', '--agent', 'codex', '--ws', 'shop', '--', 'srv'], /A of x takes another variable's value .* --agent claude/],
+      ['${...} in an argument with --agent codex', ['mcp', 'add', 'x', '--agent', 'codex', '--ws', 'shop', '--', 'srv', '--token', '${SHOP_T}'], /x has \$\{\.\.\.\} in its args: .* --agent claude/],
+      ['${...} in the command with --agent codex', ['mcp', 'add', 'x', '--agent', 'codex', '--ws', 'shop', '--', '${HOME}/bin/srv'], /x has \$\{\.\.\.\} in its command/],
+      ['${...} in the URL with --agent codex', ['mcp', 'add', 'x', '--url', 'https://h.example/mcp?token=${SHOP_T}', '--agent', 'codex', '--ws', 'shop'], /x has \$\{\.\.\.\} in its url/],
       ['an unknown agent', ['mcp', 'add', 'x', '--agent', 'cursor', '--ws', 'shop', '--', 'srv'], /unknown agent cursor/],
       ['a name with a space', ['mcp', 'add', 'my server', '--ws', 'shop', '--', 'srv'], /letters, digits, - and _/],
       ['a plugin-style name for the epic\'s own server', ['mcp', 'add', 'plugin:a:b', '--ws', 'shop', '--', 'srv'], /letters, digits, - and _/],
@@ -421,16 +429,40 @@ const MCP = { servers: [STDIO, HTTP], disabled: { claude: ['github', 'plugin:acm
       ['list takes no --dry-run', ['mcp', 'list', '--dry-run', '--ws', 'shop'], /unknown argument: --dry-run/],
     ];
     for (const [name, args, re] of cases) it(`refused: ${name}`, () => refused(args, re));
-    it('a secret name with a value by reference: taken', () => {
-      const r = wsg(['mcp', 'add', 'db', '--env', 'DB_PASSWORD=${SHOP_PW}', '--ws', 'shop', '--dry-run', '--json', '--', 'srv'], { env });
+    it('a secret name with a value by reference: taken for Claude Code only (Codex can\'t rename)', () => {
+      const r = wsg(['mcp', 'add', 'db', '--env', 'DB_PASSWORD=${SHOP_PW}', '--agent', 'claude', '--ws', 'shop', '--dry-run', '--json', '--', 'srv'], { env });
       assert.strictEqual(r.code, 0, r.all);
+      assert.deepStrictEqual(jsonOf(r).result.server.agents, ['claude']);
+    });
+    it('without --agent, a server Codex can\'t take: added for Claude Code only, with a warning saying why', () => {
+      const cases = [
+        [['--env', 'A=${B}', '--', 'srv'], /A takes another variable's value/],
+        [['--', 'srv', '--token', '${SHOP_T}'], /\$\{\.\.\.\} in its args/],
+        [['--', '${HOME}/bin/srv'], /in its command/],
+        [['--url', 'https://h.example/mcp?token=${SHOP_T}'], /in its url/],
+      ];
+      for (const [rest, re] of cases) {
+        const at = rest.indexOf('--');
+        const args = at < 0 ? ['mcp', 'add', 'x', ...rest, '--ws', 'shop', '--dry-run', '--json'] : ['mcp', 'add', 'x', ...rest.slice(0, at), '--ws', 'shop', '--dry-run', '--json', ...rest.slice(at)];
+        const r = jsonOf(wsg(args, { env }));
+        assert.strictEqual(r.ok, true, JSON.stringify(r.error));
+        assert.deepStrictEqual(r.result.server.agents, ['claude']);
+        const w = r.warnings.find((x) => /x is added for Claude Code only: /.test(x));
+        assert.ok(w, r.warnings.join('\n'));
+        assert.match(w, re);
+      }
+    });
+    it('a variable forwarded as NAME=${NAME}: taken for both', () => {
+      const r = wsg(['mcp', 'add', 'db', '--env', 'DB_PASSWORD=${DB_PASSWORD}', '--ws', 'shop', '--dry-run', '--json', '--', 'srv'], { env });
+      assert.strictEqual(r.code, 0, r.all);
+      assert.deepStrictEqual(jsonOf(r).result.server.agents, ['claude', 'codex']);
     });
     it('a non-secret literal: taken', () => {
       const r = wsg(['mcp', 'add', 'db', '--env', 'MONKEY=1,AUTHOR=me', '--ws', 'shop', '--dry-run', '--json', '--', 'srv'], { env });
       assert.strictEqual(r.code, 0, r.all);
     });
     it('a secret-looking argument or URL query: a warning naming the flag, never the value', () => {
-      const r = jsonOf(wsg(['mcp', 'add', 'db', '--ws', 'shop', '--dry-run', '--json', '--', 'srv', '--api-key', 'zz-value-1', '--x-token=zz-value-2', 'API_SECRET=zz-value-3', 'https://h/?access_token=zz-value-4', '--plain', '${OK_TOKEN}'], { env }));
+      const r = jsonOf(wsg(['mcp', 'add', 'db', '--agent', 'claude', '--ws', 'shop', '--dry-run', '--json', '--', 'srv', '--api-key', 'zz-value-1', '--x-token=zz-value-2', 'API_SECRET=zz-value-3', 'https://h/?access_token=zz-value-4', '--plain', '${OK_TOKEN}'], { env }));
       const ws = r.warnings.filter((w) => /may carry a secret/.test(w));
       assert.strictEqual(ws.length, 4, ws.join('\n'));
       assert.ok(ws.some((w) => /\(--api-key\)/.test(w)) && ws.some((w) => /\(--x-token\)/.test(w)));
@@ -448,11 +480,11 @@ const MCP = { servers: [STDIO, HTTP], disabled: { claude: ['github', 'plugin:acm
       }
     });
     it('arguments: a value that is exactly ${VAR} is no warning; text around it is', () => {
-      const quiet = jsonOf(wsg(['mcp', 'add', 'db', '--ws', 'shop', '--dry-run', '--json', '--', 'srv', '--api-key', '${SHOP_K}', '--token=${SHOP_T}', 'DB_PASSWORD=${SHOP_P}', 'https://h/?access_token=${SHOP_A}', 'Authorization: Bearer ${SHOP_B}'], { env }));
+      const quiet = jsonOf(wsg(['mcp', 'add', 'db', '--agent', 'claude', '--ws', 'shop', '--dry-run', '--json', '--', 'srv', '--api-key', '${SHOP_K}', '--token=${SHOP_T}', 'DB_PASSWORD=${SHOP_P}', 'https://h/?access_token=${SHOP_A}', 'Authorization: Bearer ${SHOP_B}'], { env }));
       assert.deepStrictEqual(quiet.warnings.filter((w) => /may carry a secret/.test(w)), []);
-      const loud = jsonOf(wsg(['mcp', 'add', 'db', '--ws', 'shop', '--dry-run', '--json', '--', 'srv', '--token=abc123${SHOP_T}', '--api-key', 'x${SHOP_K}', 'Authorization: Bearer zz${SHOP_B}'], { env }));
+      const loud = jsonOf(wsg(['mcp', 'add', 'db', '--agent', 'claude', '--ws', 'shop', '--dry-run', '--json', '--', 'srv', '--token=abc123${SHOP_T}', '--api-key', 'x${SHOP_K}', 'Authorization: Bearer zz${SHOP_B}'], { env }));
       assert.strictEqual(loud.warnings.filter((w) => /may carry a secret/.test(w)).length, 3, loud.warnings.join('\n'));
-      const url = jsonOf(wsg(['mcp', 'add', 'trk', '--url', 'https://h/mcp?token=${SHOP_T}', '--ws', 'shop', '--dry-run', '--json'], { env }));
+      const url = jsonOf(wsg(['mcp', 'add', 'trk', '--url', 'https://h/mcp?token=${SHOP_T}', '--agent', 'claude', '--ws', 'shop', '--dry-run', '--json'], { env }));
       assert.ok(!url.warnings.some((w) => /may carry a secret/.test(w)));
     });
     it('a refused --url, --bearer-env or --env name: the message repeats no secret', () => {
@@ -660,6 +692,7 @@ const MCP = { servers: [STDIO, HTTP], disabled: { claude: ['github', 'plugin:acm
       assert.strictEqual(j.error.code, 'step_failed');
       assert.strictEqual(j.error.rollback, 'done');
       assert.deepStrictEqual(snap(ep), before);
+      assert.ok(!exists(path.join(ep, '.codex')), 'the .codex directory the run made is gone');
     });
     const taskBefore = snap(task);
     fs.chmodSync(settingsFile(task), 0o444);
@@ -735,6 +768,297 @@ const MCP = { servers: [STDIO, HTTP], disabled: { claude: ['github', 'plugin:acm
       const r2 = wsg(['check', ep, '--json'], { env });
       assert.ok(!items(ep).some((l) => /MCP|mcp\.json/.test(l)), items(ep).join('\n'));
       assert.notStrictEqual(jsonOf(r2).error && jsonOf(r2).error.code, 'internal');
+    });
+  }
+
+  console.log('\nCodex: the block in .codex/config.toml of the epic and every task');
+  {
+    const { env: env0, ep } = epicRoot('codex-root');
+    const cxHome = path.join(tmp, 'codex-home-2');
+    fs.mkdirSync(cxHome);
+    const cxConfig = path.join(cxHome, 'config.toml');
+    fs.writeFileSync(cxConfig, 'model = "o3"\n\n[mcp_servers.github]\ncommand = "gh"\nenv = { GITHUB_TOKEN = "hidden-value-8" }\n');
+    const env = { ...env0, CODEX_HOME: cxHome };
+    for (const slug of ['cart', 'old', 'pay']) newTask(env, slug);
+    wsg(['close', 'shop/old'], { env });
+    const cart = path.join(ep, 'cart');
+    const pay = path.join(ep, 'pay');
+    const toml = (ws) => path.join(ws, '.codex', 'config.toml');
+    // An owner's empty file in another task.
+    fs.mkdirSync(path.join(pay, '.codex'));
+    fs.writeFileSync(toml(pay), '');
+    // The owner's own file in the task, before wsg writes anything there.
+    const OWNER = '# mine\nmodel = "o4-mini"\n\n[mcp_servers.notes]\ncommand = "notes-mcp"\n';
+    fs.mkdirSync(path.join(cart, '.codex'));
+    fs.writeFileSync(toml(cart), OWNER);
+    it('a new epic and its task have no .codex/config.toml of wsg\'s', () => assert.ok(!exists(toml(ep))));
+    const add = wsg(['mcp', 'add', 'shopdb', '--env', 'SHOP_DB_TOKEN,SHOP_REGION=eu', '--ws', 'shop', '--json', '--', 'npx', '-y', 'shop-db-mcp'], { env });
+    it('add: for both agents by default, the block in the epic and in the open task', () => {
+      assert.strictEqual(add.code, 0, add.all);
+      assert.deepStrictEqual(jsonOf(add).result.server.agents, ['claude', 'codex']);
+      assert.ok(jsonOf(add).result.files.includes(toml(ep)));
+      const text = read(toml(ep));
+      assert.match(text, /^# wsg:mcp\n/);
+      assert.ok(text.includes('[mcp_servers.shopdb]\ncommand = "npx"\nargs = ["-y", "shop-db-mcp"]\nenv_vars = ["SHOP_DB_TOKEN"]\n\n[mcp_servers.shopdb.env]\nSHOP_REGION = "eu"\n# /wsg:mcp\n'), text);
+      assert.ok(read(toml(cart)).includes('[mcp_servers.shopdb]'));
+    });
+    it('the owner\'s bytes in the task\'s file stay as they were, the block after them', () => {
+      assert.ok(read(toml(cart)).startsWith(`${OWNER}\n# wsg:mcp\n`));
+    });
+    it('the done task is left as it is', () => assert.ok(!exists(toml(path.join(ep, 'old')))));
+    it('nothing of the Codex config leaks into the output', () => assert.ok(!add.all.includes('hidden-value-8')));
+    it('an owner\'s empty file gets the block', () => assert.ok(read(toml(pay)).includes('[mcp_servers.shopdb]')));
+    const clashAdd = wsg(['mcp', 'add', 'github', '--agent', 'codex', '--ws', 'shop', '--json', '--', 'srv'], { env });
+    it('add --agent codex of a name the global Codex config has: refused with the hint', () => {
+      assert.strictEqual(clashAdd.code, 2, clashAdd.all);
+      assert.match(jsonOf(clashAdd).error.message, /Codex config .* has a server github too: .* --agent claude/);
+      assert.ok(!stateOf(ep).mcp.servers.some((x) => x.name === 'github'));
+    });
+    it('the same name without --agent: added for Claude Code only, with a warning', () => {
+      const r = wsg(['mcp', 'add', 'github', '--ws', 'shop', '--json', '--', 'srv'], { env });
+      assert.strictEqual(r.code, 0, r.all);
+      assert.deepStrictEqual(jsonOf(r).result.server.agents, ['claude']);
+      assert.ok(jsonOf(r).warnings.some((w) => /github is added for Claude Code only: your Codex config has a server by that name/.test(w)), r.all);
+      assert.ok(!read(toml(ep)).includes('[mcp_servers.github]'));
+      assert.strictEqual(wsg(['mcp', 'remove', 'github', '--ws', 'shop'], { env }).code, 0);
+    });
+    const narrow = wsg(['mcp', 'add', 'tracker', '--url', 'https://mcp.example.com/acme', '--bearer-env', 'ACME_TRACKER_TOKEN', '--agent', 'claude', '--ws', 'shop', '--json'], { env });
+    it('--agent claude: in .mcp.json, not in the Codex block', () => {
+      assert.strictEqual(narrow.code, 0, narrow.all);
+      assert.deepStrictEqual(stateOf(ep).mcp.servers.find((x) => x.name === 'tracker').agents, ['claude']);
+      assert.ok(readJson(path.join(ep, '.mcp.json')).mcpServers.tracker);
+      assert.ok(!read(toml(ep)).includes('tracker'));
+    });
+    const onlyCodex = wsg(['mcp', 'add', 'docs', '--url', 'https://mcp.example.com/docs', '--bearer-env', 'ACME_DOCS_TOKEN', '--agent', 'codex', '--ws', 'shop', '--json'], { env });
+    it('--agent codex: in the Codex block with its bearer variable, not in .mcp.json', () => {
+      assert.strictEqual(onlyCodex.code, 0, onlyCodex.all);
+      assert.ok(read(toml(cart)).includes('[mcp_servers.docs]\nurl = "https://mcp.example.com/docs"\nbearer_token_env_var = "ACME_DOCS_TOKEN"\n'));
+      assert.ok(!readJson(path.join(ep, '.mcp.json')).mcpServers.docs);
+      assert.ok(!settingsOf(ep).enabledMcpjsonServers.includes('docs'));
+    });
+    newTask(env, 'checkout');
+    it('a task made after the servers were added gets the block at wsg new --epic', () => {
+      const text = read(toml(path.join(ep, 'checkout')));
+      assert.ok(text.includes('[mcp_servers.shopdb]') && text.includes('[mcp_servers.docs]'), text);
+    });
+    it('refresh again changes nothing: the epic, an owner\'s file, a new task', () => {
+      for (const ws of [ep, cart, path.join(ep, 'checkout')]) assert.deepStrictEqual(jsonOf(wsg(['refresh', '--dry-run', '--ws', ws], { env })).files, [], ws);
+    });
+
+    // A global Codex server added later by the name of the epic's: left out for Codex, with a warning.
+    fs.writeFileSync(cxConfig, 'model = "o3"\n\n[mcp_servers.shopdb]\nurl = "https://global.example.com/mcp"\n');
+    const later = jsonOf(wsg(['refresh', '--tasks', '--json', '--ws', ep], { env }));
+    it('a global Codex server by the epic\'s name, added later: the epic\'s left out of every block, with a warning', () => {
+      assert.strictEqual(later.ok, true);
+      assert.ok(later.warnings.some((w) => /MCP server shopdb is left out for Codex: your Codex config has a server by that name/.test(w)), later.warnings.join('\n'));
+      for (const ws of [ep, cart]) assert.ok(!read(toml(ws)).includes('[mcp_servers.shopdb]'), ws);
+      assert.ok(read(toml(ep)).includes('[mcp_servers.docs]'));
+      assert.ok(readJson(path.join(ep, '.mcp.json')).mcpServers.shopdb, 'Claude Code keeps it');
+    });
+    fs.writeFileSync(cxConfig, 'model = "o3"\n');
+    wsg(['refresh', '--tasks', '--ws', ep], { env });
+    // The owner's own server by the epic's name in a task's file: the task still refreshes.
+    fs.writeFileSync(toml(cart), `[mcp_servers.shopdb]\ncommand = "mine"\n\n${read(toml(cart))}`);
+    const own = wsg(['refresh', '--json', '--ws', cart], { env });
+    it('an owner\'s entry by an epic server\'s name in a task: refresh ok, the epic\'s left out there, with a warning', () => {
+      assert.strictEqual(own.code, 0, own.all);
+      assert.ok(jsonOf(own).warnings.some((w) => /MCP server shopdb is left out for Codex here: .*cart\/\.codex\/config\.toml has its own entry/.test(w)));
+      const text = read(toml(cart));
+      assert.ok(text.startsWith('[mcp_servers.shopdb]\ncommand = "mine"\n'));
+      assert.strictEqual(text.split('[mcp_servers.shopdb]').length, 2, text);
+      assert.ok(text.includes('[mcp_servers.docs]'));
+    });
+    it('and wsg mcp changes still reach that task', () => {
+      const r = jsonOf(wsg(['mcp', 'remove', 'docs', '--ws', 'shop', '--json'], { env }));
+      assert.strictEqual(r.ok, true);
+      assert.deepStrictEqual(r.result.tasks.find((x) => x.task === 'cart').code, null);
+      assert.ok(!read(toml(cart)).includes('[mcp_servers.docs]'));
+      wsg(['mcp', 'add', 'docs', '--url', 'https://mcp.example.com/docs', '--bearer-env', 'ACME_DOCS_TOKEN', '--agent', 'codex', '--ws', 'shop'], { env });
+    });
+    fs.writeFileSync(toml(cart), read(toml(cart)).replace('[mcp_servers.shopdb]\ncommand = "mine"\n\n', ''));
+    wsg(['refresh', '--ws', cart], { env });
+    // An owner's server by the name of the epic's, in the epic's file.
+    fs.writeFileSync(toml(ep), `[mcp_servers.pay]\ncommand = "mine"\n\n${read(toml(ep))}`);
+    const clash = wsg(['mcp', 'add', 'pay', '--agent', 'codex', '--ws', 'shop', '--json', '--', 'srv'], { env });
+    it('add --agent codex of a name the owner\'s part of .codex/config.toml has: refused, nothing written', () => {
+      assert.strictEqual(clash.code, 2, clash.all);
+      assert.match(jsonOf(clash).error.message, /config\.toml has a server pay that wsg did not put there/);
+      assert.ok(!stateOf(ep).mcp.servers.some((x) => x.name === 'pay'));
+    });
+    it('without --agent: added for Claude Code only, with a warning; no warning about leaving it out', () => {
+      const r = jsonOf(wsg(['mcp', 'add', 'pay', '--ws', 'shop', '--json', '--', 'srv'], { env }));
+      assert.strictEqual(r.ok, true, JSON.stringify(r.error));
+      assert.deepStrictEqual(r.result.server.agents, ['claude']);
+      assert.ok(r.warnings.some((w) => /pay is added for Claude Code only: .*config\.toml has its own entry by that name/.test(w)), r.warnings.join('\n'));
+      assert.ok(!r.warnings.some((w) => /pay is left out for Codex/.test(w)), r.warnings.join('\n'));
+      assert.strictEqual(wsg(['mcp', 'remove', 'pay', '--ws', 'shop'], { env }).code, 0);
+    });
+    fs.writeFileSync(toml(ep), read(toml(ep)).replace('[mcp_servers.pay]\ncommand = "mine"\n\n', ''));
+    for (const n of ['shopdb', 'tracker', 'docs']) wsg(['mcp', 'remove', n, '--ws', 'shop'], { env });
+    wsg(['mcp', 'enable', 'github', '--ws', 'shop'], { env });
+    wsg(['mcp', 'enable', 'slack', '--ws', 'shop'], { env });
+    it('all gone: the owner\'s file is byte for byte as it was, wsg\'s own files are removed', () => {
+      assert.strictEqual(read(toml(cart)), OWNER);
+      assert.strictEqual(read(toml(pay)), '', 'an owner\'s empty file stays, empty');
+      assert.ok(!exists(toml(ep)));
+      assert.ok(!exists(toml(path.join(ep, 'checkout'))));
+      assert.ok(!('mcp' in stateOf(ep)));
+    });
+    // A symlinked .codex: refused once there is something to write, ignored otherwise.
+    const elsewhere = path.join(tmp, 'shared-codex');
+    fs.mkdirSync(elsewhere);
+    fs.rmSync(path.join(ep, 'checkout', '.codex'), { recursive: true, force: true });
+    fs.symlinkSync(elsewhere, path.join(ep, 'checkout', '.codex'));
+    it('a symlinked .codex and no servers: refresh ok, the link untouched', () => {
+      const r = wsg(['refresh', '--ws', path.join(ep, 'checkout')], { env });
+      assert.strictEqual(r.code, 0, r.all);
+      assert.deepStrictEqual(fs.readdirSync(elsewhere), []);
+    });
+    it('a symlinked .codex with a server to write: the rest of the task renders, Codex\'s part is left, with a warning', () => {
+      const r = jsonOf(wsg(['mcp', 'add', 'shopdb', '--ws', 'shop', '--json', '--', 'srv'], { env }));
+      assert.strictEqual(r.ok, true);
+      assert.deepStrictEqual(r.result.tasks.find((x) => x.task === 'checkout').code, null);
+      assert.deepStrictEqual(settingsOf(path.join(ep, 'checkout')).enabledMcpjsonServers, ['shopdb']);
+      assert.deepStrictEqual(fs.readdirSync(elsewhere), []);
+      const own = wsg(['refresh', '--json', '--ws', path.join(ep, 'checkout')], { env });
+      assert.strictEqual(own.code, 0, own.all);
+      assert.ok(jsonOf(own).warnings.some((w) => /checkout\/\.codex is not a plain directory or file/.test(w)), own.all);
+    });
+    it('a symlinked .codex/config.toml: the same, the link and its target untouched', () => {
+      fs.rmSync(path.join(ep, 'checkout', '.codex'));
+      fs.mkdirSync(path.join(ep, 'checkout', '.codex'));
+      const target = path.join(tmp, 'shared-config.toml');
+      fs.writeFileSync(target, 'model = "o3"\n');
+      fs.symlinkSync(target, toml(path.join(ep, 'checkout')));
+      const own = wsg(['refresh', '--json', '--ws', path.join(ep, 'checkout')], { env });
+      assert.strictEqual(own.code, 0, own.all);
+      assert.ok(jsonOf(own).warnings.some((w) => /checkout\/\.codex\/config\.toml is not a plain directory or file/.test(w)), own.all);
+      assert.strictEqual(read(target), 'model = "o3"\n');
+      assert.ok(fs.lstatSync(toml(path.join(ep, 'checkout'))).isSymbolicLink());
+    });
+  }
+
+  console.log('\nCodex: an epic whose servers were added before wsg rendered Codex');
+  {
+    const { env: env0, ep } = epicRoot('migrate-root');
+    const env = { ...env0, CODEX_HOME: path.join(tmp, 'codex-home-none') };
+    newTask(env, 'cart');
+    const cart = path.join(ep, 'cart');
+    const toml = (ws) => path.join(ws, '.codex', 'config.toml');
+    const RENAMED = { name: 'renamed', transport: 'stdio', command: 'srv', args: [], env: [{ name: 'A', value: '${B}' }], agents: ['claude'] };
+    const ARGREF = { name: 'argref', transport: 'stdio', command: 'srv', args: ['--token', '${SHOP_T}'], env: [], agents: ['claude'] };
+    setState(ep, (s) => ({ ...s, mcp: { servers: [STDIO, HTTP, RENAMED, ARGREF], disabled: { claude: [] } } }));
+    const rt = wsg(['refresh', '--ws', cart], { env });
+    it('a task refreshed before its epic: the legacy servers in its block, but the rename', () => {
+      assert.strictEqual(rt.code, 0, rt.all);
+      const text = read(toml(cart));
+      assert.ok(text.includes('[mcp_servers.shopdb]') && text.includes('[mcp_servers.tracker]'), text);
+      assert.ok(!text.includes('renamed') && !text.includes('argref'));
+      assert.ok(!('mcpDecided' in stateOf(ep)));
+    });
+    const r = jsonOf(wsg(['refresh', '--json', '--ws', ep], { env }));
+    it('the epic\'s refresh writes the agents and the mark, warns about the server that stays Claude Code\'s', () => {
+      assert.strictEqual(r.ok, true);
+      assert.ok(r.warnings.some((w) => /MCP server renamed stays for Claude Code only/.test(w)), r.warnings.join('\n'));
+      assert.ok(r.warnings.some((w) => /MCP server argref stays for Claude Code only/.test(w)), r.warnings.join('\n'));
+      const st = stateOf(ep);
+      assert.deepStrictEqual(st.mcpDecided, ['shopdb', 'tracker', 'renamed', 'argref']);
+      assert.deepStrictEqual(st.mcp.servers.map((x) => [x.name, x.agents]), [['shopdb', ['claude', 'codex']], ['tracker', ['claude', 'codex']], ['renamed', ['claude']], ['argref', ['claude']]]);
+      assert.ok(read(toml(ep)).includes('[mcp_servers.tracker]'));
+    });
+    it('once migrated: no warning, nothing to change', () => {
+      const again = jsonOf(wsg(['refresh', '--json', '--dry-run', '--ws', ep], { env }));
+      assert.deepStrictEqual(again.result.files, []);
+      assert.ok(!again.warnings.some((w) => /stays for Claude Code only/.test(w)));
+      assert.deepStrictEqual(jsonOf(wsg(['refresh', '--dry-run', '--ws', cart], { env })).files, []);
+    });
+    const only = wsg(['mcp', 'add', 'only', '--agent', 'claude', '--ws', 'shop', '--', 'srv'], { env });
+    it('--agent claude sticks after a refresh', () => {
+      assert.strictEqual(only.code, 0, only.all);
+      wsg(['refresh', '--ws', ep], { env });
+      assert.deepStrictEqual(stateOf(ep).mcp.servers.find((x) => x.name === 'only').agents, ['claude']);
+      assert.ok(!read(toml(ep)).includes('[mcp_servers.only]'));
+    });
+    // A legacy epic changed by wsg mcp: the write migrates it too.
+    const { env: envB, ep: epB } = epicRoot('migrate-cmd-root', 'acme');
+    setState(epB, (s) => ({ ...s, mcp: { servers: [STDIO], disabled: { claude: [] } } }));
+    const add = jsonOf(wsg(['mcp', 'add', 'shop2', '--ws', 'acme', '--json', '--', 'srv'], { env: { ...envB, CODEX_HOME: path.join(tmp, 'codex-home-none') } }));
+    it('wsg mcp add on a legacy epic: the old server goes to both, the mark is set', () => {
+      assert.strictEqual(add.ok, true);
+      assert.deepStrictEqual(stateOf(epB).mcpDecided, ['shopdb', 'shop2']);
+      assert.deepStrictEqual(stateOf(epB).mcp.servers.map((x) => x.agents), [['claude', 'codex'], ['claude', 'codex']]);
+    });
+    // A state-only change (the mark of unreleased builds dropped) by a toggle that changes nothing.
+    const { env: envC, ep: epC } = epicRoot('migrate-toggle-root', 'acme');
+    setState(epC, (s) => ({ ...s, mcp: { servers: [], disabled: { claude: ['github'] } } }));
+    const envC2 = { ...envC, CODEX_HOME: path.join(tmp, 'codex-home-none') };
+    wsg(['refresh', '--ws', epC], { env: envC2 });
+    setState(epC, (s) => ({ ...s, mcpAgents: 2 }));
+    const plainNoop = wsg(['mcp', 'enable', 'slack', '--ws', 'acme'], { env: envC2 });
+    it('a toggle that changes only the state: no restart notice, restartNeeded false', () => {
+      assert.strictEqual(plainNoop.code, 0, plainNoop.all);
+      assert.doesNotMatch(plainNoop.all, /Restart the agent sessions/);
+      const j = jsonOf(wsg(['mcp', 'disable', 'github', '--agent', 'claude', '--ws', 'acme', '--json'], { env: envC2 }));
+      assert.strictEqual(j.result.restartNeeded, false);
+      assert.ok(!('mcpAgents' in stateOf(epC)) && !('mcpDecided' in stateOf(epC)));
+    });
+    // Mixed versions: a server added by an older wsg after this one decided the others.
+    const { env: envD, ep: epD } = epicRoot('mixed-root', 'acme');
+    const envD2 = { ...envD, CODEX_HOME: path.join(tmp, 'codex-home-none') };
+    const OLD = { name: 'older', transport: 'stdio', command: 'srv', args: [], env: [], agents: ['claude'] };
+    setState(epD, (s) => ({ ...s, mcp: { servers: [{ ...STDIO, agents: ['claude'] }, OLD], disabled: { claude: [] } }, mcpDecided: ['shopdb'] }));
+    const rd = jsonOf(wsg(['refresh', '--json', '--ws', epD], { env: envD2 }));
+    it('a server not in mcpDecided (an older wsg added it) migrates; a decided Claude-only one stays', () => {
+      assert.strictEqual(rd.ok, true);
+      assert.deepStrictEqual(stateOf(epD).mcp.servers.map((x) => [x.name, x.agents]), [['shopdb', ['claude']], ['older', ['claude', 'codex']]]);
+      assert.deepStrictEqual(stateOf(epD).mcpDecided, ['shopdb', 'older']);
+      assert.ok(read(path.join(epD, '.codex', 'config.toml')).includes('[mcp_servers.older]'));
+      assert.ok(!read(path.join(epD, '.codex', 'config.toml')).includes('shopdb'));
+    });
+    it('removing a server drops its name from mcpDecided', () => {
+      assert.strictEqual(wsg(['mcp', 'remove', 'older', '--ws', 'acme'], { env: envD2 }).code, 0);
+      assert.deepStrictEqual(stateOf(epD).mcpDecided, ['shopdb']);
+      assert.strictEqual(wsg(['mcp', 'remove', 'shopdb', '--ws', 'acme'], { env: envD2 }).code, 0);
+      assert.ok(!('mcpDecided' in stateOf(epD)));
+    });
+  }
+
+  console.log('\nCodex: a legacy server named like a global one; restartNeeded from the tasks');
+  {
+    const { env: env0, ep } = epicRoot('legacy-global-root');
+    const home = path.join(tmp, 'codex-home-legacy');
+    fs.mkdirSync(home);
+    fs.writeFileSync(path.join(home, 'config.toml'), '[mcp_servers.shopdb]\nurl = "https://global.example.com/mcp"\n');
+    const env = { ...env0, CODEX_HOME: home };
+    newTask(env, 'cart');
+    setState(ep, (s) => ({ ...s, mcp: { servers: [STDIO, HTTP], disabled: { claude: [] } } }));
+    const r = jsonOf(wsg(['refresh', '--json', '--ws', ep], { env }));
+    it('migration: a legacy server whose name the Codex config has stays Claude Code\'s, with a warning', () => {
+      assert.strictEqual(r.ok, true);
+      assert.ok(r.warnings.some((w) => /MCP server shopdb stays for Claude Code only: your Codex config has a server by that name/.test(w)), r.warnings.join('\n'));
+      assert.deepStrictEqual(stateOf(ep).mcp.servers.map((x) => [x.name, x.agents]), [['shopdb', ['claude']], ['tracker', ['claude', 'codex']]]);
+      assert.ok(!read(path.join(ep, '.codex', 'config.toml')).includes('shopdb'));
+    });
+    it('and says it once: the next refresh warns about nothing and changes nothing', () => {
+      const again = jsonOf(wsg(['refresh', '--json', '--ws', ep], { env }));
+      assert.ok(!again.warnings.some((w) => /shopdb/.test(w)), again.warnings.join('\n'));
+      assert.deepStrictEqual(again.result.files, []);
+    });
+    // A task left behind (busy), then a toggle that changes nothing in the epic itself.
+    wsg(['refresh', '--ws', path.join(ep, 'cart')], { env });
+    const lockFile = path.join(ep, 'cart', '.claude', 'wsg.lock');
+    fs.writeFileSync(lockFile, JSON.stringify({ pid: process.pid, time: new Date().toISOString() }));
+    wsg(['mcp', 'add', 'db', '--ws', 'shop', '--', 'srv'], { env });
+    fs.rmSync(lockFile);
+    const only = jsonOf(wsg(['mcp', 'enable', 'nothing-off', '--ws', 'shop', '--json'], { env }));
+    it('restartNeeded when only a task\'s files change', () => {
+      assert.strictEqual(only.ok, true);
+      assert.deepStrictEqual(only.result.files, []);
+      assert.strictEqual(only.result.restartNeeded, true);
+      assert.deepStrictEqual(settingsOf(path.join(ep, 'cart')).enabledMcpjsonServers, ['shopdb', 'tracker', 'db']);
+    });
+    it('and not once the task is up to date', () => {
+      assert.strictEqual(jsonOf(wsg(['mcp', 'enable', 'nothing-off', '--ws', 'shop', '--json'], { env })).result.restartNeeded, false);
     });
   }
 

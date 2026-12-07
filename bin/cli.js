@@ -2101,11 +2101,12 @@ async function cmdContext(args) {
   return 0;
 }
 
-// `wsg mcp add|remove|disable|enable|list`: an epic's MCP servers for Claude Code (lib/mcp.js). A
-// write plans with nothing touched, writes the epic under its lock in one transaction — its state,
-// .mcp.json, its settings.json — then refreshes every task of the epic, each under its own lock, as
-// wsg context does. Epics only, Claude Code only in this version: --agent codex is refused. Values
-// never leave: results name the variables, never what they hold.
+// `wsg mcp add|remove|disable|enable|list`: an epic's MCP servers for Claude Code and Codex
+// (lib/mcp.js, lib/codex-mcp.js). A write plans with nothing touched, writes the epic under its lock
+// in one transaction — its state, .mcp.json, its settings.json, its .codex/config.toml — then
+// refreshes every task of the epic, each under its own lock, as wsg context does. Epics only.
+// --agent claude|codex narrows add, disable and enable to one agent. Values never leave: results
+// name the variables, never what they hold.
 async function cmdMcp(args) {
   const verb = args[0];
   const name = `mcp ${verb}`;
@@ -2123,8 +2124,10 @@ async function cmdMcp(args) {
   }
   const { flags, pos } = parse(words, FLAGS[name], verb === 'list' ? 0 : 1);
   if (verb !== 'list' && !pos[0]) invalid(t(`mcp.need.${verb}`));
-  if (flags['--agent'] !== undefined && flags['--agent'] !== 'claude') {
-    invalid(flags['--agent'] === 'codex' ? t('mcp.codexNotYet') : t('mcp.badAgent', { agent: flags['--agent'] }));
+  const agent = flags['--agent'];
+  // Codex for add only in this commit: disable and enable follow.
+  if (agent !== undefined && agent !== 'claude' && !(agent === 'codex' && verb === 'add')) {
+    invalid(agent === 'codex' ? t('mcp.codexNotYet') : t('mcp.badAgent', { agent }));
   }
   const found = targetWs(flags['--ws']);
   if (!found) invalid(t('cli.notInWorkspace'));
@@ -2160,8 +2163,9 @@ async function cmdMcp(args) {
     state = readEpic();
   }
   const global = M.globalClaude();
+  const globalCodex = lib('codex-mcp').globalCodex().servers.map((g) => g.name);
   const plan = verb === 'add'
-    ? M.planAdd(ws, state, pos[0], { argv, env: flags['--env'], url: flags['--url'], bearerEnv: flags['--bearer-env'], global })
+    ? M.planAdd(ws, state, pos[0], { argv, env: flags['--env'], url: flags['--url'], bearerEnv: flags['--bearer-env'], agents: agent ? [agent] : undefined, global, globalCodex })
     : verb === 'remove' ? M.planRemove(ws, state, pos[0]) : M.planToggle(ws, state, pos[0], verb === 'disable', { global });
   // The result --json gives, plan or done: every key always there, the paths absolute.
   const after = plan.next ? (plan.next.mcp || { disabled: { claude: [] } }) : null;
@@ -2172,7 +2176,7 @@ async function cmdMcp(args) {
     disabled: { claude: after ? [...(after.disabled.claude || [])] : [...((state.mcp && state.mcp.disabled.claude) || [])] },
     files: plan.errors.length ? [] : plan.files.map((f) => path.join(ws, f)),
     settingsChanged: !plan.errors.length && plan.settingsChanged,
-    restartNeeded: !plan.errors.length && plan.changed,
+    restartNeeded: !plan.errors.length && plan.restartNeeded,
     tasks,
   });
   if (plan.errors.length) {
@@ -2215,7 +2219,7 @@ async function cmdMcp(args) {
   if (plan.changed) ui.head(t(`mcp.done.${verb}`, { name: plan.name, epic: state.slug }));
   else ui.ok(t('mcp.unchanged', { epic: state.slug }));
   reportTasks(tasks);
-  if (plan.changed) ui.info(t('mcp.restart'));
+  if (plan.restartNeeded) ui.info(t('mcp.restart'));
   return 0;
 }
 
