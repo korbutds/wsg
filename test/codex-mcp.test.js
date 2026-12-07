@@ -146,6 +146,13 @@ console.log('\nthe scanner');
     assert.deepStrictEqual(names(text), []);
   });
   it('CRLF lines read the same', () => assert.deepStrictEqual(names('[mcp_servers.a]\r\ncommand = "x"\r\n'), ['a']));
+  it('a \\U or \\u escape that is no Unicode scalar value: no crash, the key reads as no name', () => {
+    for (const k of ['"\\UFFFFFFFF"', '"\\U00110000"', '"\\uD800"', '"\\u12"', '"\\UZZZZZZZZ"']) {
+      assert.strictEqual(C.dottedKey(`${k} = 1`), null, k);
+      assert.deepStrictEqual(names(`[mcp_servers.${k}]\ncommand = "x"\n[mcp_servers.ok]\ncommand = "y"\n`), ['ok'], k);
+    }
+    assert.deepStrictEqual(C.dottedKey('"\\U0001F600" = 1').segs, ['\u{1F600}']);
+  });
   it('globalCodex: names and transports from $CODEX_HOME/config.toml, nothing else', () => {
     const home = path.join(tmp, 'codex-home');
     fs.mkdirSync(home);
@@ -216,8 +223,16 @@ console.log('\nthe block in the owner\'s file');
     assert.deepStrictEqual(render(r.body, w).changed, false);
     assert.strictEqual(render(r.body, wanted([])).body, crlf);
   });
-  it('a last line without its newline gets one before the block', () => {
-    assert.strictEqual(render('model = "o3"', w).body, `model = "o3"\n\n${BLOCK(w)}`);
+  it('a last line without its newline gets one before the block, and the block ends without one', () => {
+    assert.strictEqual(render('model = "o3"', w).body, `model = "o3"\n\n${BLOCK(w).slice(0, -1)}`);
+  });
+  it('a file without a final newline: rendered again it stays, the block out gives its exact bytes back, LF and CRLF', () => {
+    for (const text of ['model = "o3"', 'model = "o3"\r\n[x]\r\ny = 1', 'model = "o3"\n']) {
+      const r = render(text, w);
+      assert.strictEqual(render(r.body, w).changed, false, JSON.stringify(text));
+      const other = render(r.body, wanted([HTTP]));
+      assert.strictEqual(render(other.body, wanted([])).body, text, JSON.stringify(text));
+    }
   });
   it('half a block, or two: refused when there is something to render, left alone otherwise', () => {
     for (const text of [`${owner}# wsg:mcp\n`, `${owner}# /wsg:mcp\n`, `${BLOCK(w)}${BLOCK(w)}`, '# /wsg:mcp\n# wsg:mcp\n']) {
