@@ -6,6 +6,40 @@ definition of done, a command that verifies the work, its own session history an
 On top of that, if you want it, a team of roles for Claude Code: pm, designer, frontend, backend,
 devops and reviewer, with the main session as the tech lead.
 
+## Models by task stage
+
+Read the selected agent, model and reasoning level before planning, implementation, review or
+writing a description. Replace `--provider codex` in a read with the current provider.
+
+```sh
+wsg stage get shop/cart --provider codex --json
+wsg stage set --scope global --stage description --for-provider codex --model MODEL_ID
+wsg stage set shop --scope project --stage plan --provider claude --model fable
+wsg stage set shop/cart --scope task --stage implementation --provider codex
+wsg stage set shop/cart --scope task --stage implementation --inherit provider
+```
+
+The stage names are `plan`, `implementation`, `review`, and `description`. Settings inherit by
+field from task, project, global configuration (`WSG_CONFIG`), then the defaults in
+[the workflow](docs/workflow.md#task-work-cycle). A standalone task skips the project level.
+Use `get --scope global` anywhere. A workspace argument or the current directory selects the task
+or project. For a task, `--scope project` selects its parent.
+
+`set --provider P` selects the stage provider. `--for-provider P` edits that provider’s
+model and level without selecting it. Supply `--agent ID` for a profile or custom agent, or
+use its base provider ID to select the built-in agent explicitly. A custom ACP agent uses
+`--provider custom --agent ID`. Profiles and custom agents need an explicit model.
+`--level agent` leaves the level up to the agent. `--inherit FIELD` removes a local
+override of provider, agent, model or level. A level is specific to its agent and model.
+
+The JSON result contains `scope` and `stages`. Each stage has `effective` values, their
+`source` (task, project, global or builtin), compatible `local` overrides, and `needsModel`.
+A null level means the agent chooses. A null model means one needs configuring. For built-in
+defaults the model string is a family name. Use `get --for-provider P [--for-agent ID]` to
+inspect the candidate agent’s model, level and their sources in `preview` alongside the selection.
+On reads, `--agent` is always the agent of the current session.
+
+
 ## Why
 
 An agent starts every session with a clean context. What carries over between sessions is

@@ -315,7 +315,7 @@ process.on('exit', () => {
       assert.match(a, /- `checklist\.md` — the Definition of done as checkboxes/);
       assert.match(a, /Each item is a line of `checklist\.md`, ticked only with evidence/);
       assert.doesNotMatch(a, /## Stages/);
-      assert.ok(!fs.existsSync(path.join(ws, 'spec.md')) && !fs.existsSync(path.join(ws, 'plan.md')));
+      assert.ok(!fs.existsSync(path.join(ws, 'spec.md')) && fs.existsSync(path.join(ws, 'plan.md')));
       assert.strictEqual(readState(ws).spec, undefined);
     });
     assert.strictEqual(wsg(['new', 'chk-epic', '--kind', 'epic', '--no-launch']).code, 0);
