@@ -213,6 +213,8 @@ process.on('exit', () => {
     const started = Date.now();
     const s = wsg(['add', slow.dir, '--branch', 'task/fetch-slow', '--ws', ws3], { env: { WSG_FETCH_TIMEOUT_MS: '500' } });
     const took = Date.now() - started;
+    // The control fetch can start background maintenance and take a lock of its own.
+    const locksAfterTimeout = locks(slow.dir);
     git(slow.dir, ['config', '--unset', 'remote.origin.uploadpack']);
     // A lock git left behind would make the next fetch fail: this one must go through.
     const after = spawnSync('git', ['-C', slow.dir, 'fetch', '-q', 'origin'], { encoding: 'utf8' });
@@ -220,8 +222,8 @@ process.on('exit', () => {
       assert.strictEqual(s.code, 0, s.all);
       assert.match(s.all, /git fetch origin failed \(timed out after 0\.5s\)/);
       assert.ok(took < 30000, `${took}ms`);
+      assert.deepStrictEqual(locksAfterTimeout, []);
       assert.strictEqual(after.status, 0, after.stderr);
-      assert.deepStrictEqual(locks(slow.dir), []);
     });
   }
 
