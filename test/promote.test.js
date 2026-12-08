@@ -139,7 +139,7 @@ function make(slug, sources = [], extra = []) {
       assert.deepStrictEqual(r.rewrites, ['.claude/ws-kind', '.claude/wsg.json', 'AGENTS.md', 'README.md'].map((f) => path.join(ws, f)));
       assert.ok(r.creates.includes(path.join(ws, 'knowledge.md')) && r.creates.includes(path.join(ws, 'tasks.md')));
       assert.deepStrictEqual(r.dropped, ['status']);
-      assert.deepStrictEqual(r.taskFiles, ['checklist.md', 'mr-target-branch.txt', 'repo'].map((f) => path.join(ws, f)));
+      assert.deepStrictEqual(r.taskFiles, ['checklist.md', 'plan.md', 'mr-target-branch.txt', 'repo'].map((f) => path.join(ws, f)));
       assert.deepStrictEqual([r.adopted, r.leftAlone, r.blockers], [[], [], { worktrees: [] }]);
     });
     it('the state: an epic, version 3, no status, the sources as they were', () => {

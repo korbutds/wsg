@@ -3129,7 +3129,7 @@ const cfg = { WS_ROOT: wsRoot, WSG_GLOBAL_MEMORY: '', WSG_PARENT_CONTEXT: '' };
     const after = fs.readFileSync(agentsFile, 'utf8');
     it('wsg add adds the block to a workspace that lacks it', () => {
       assert.strictEqual(r1.code, 0, r1.all);
-      assert.match(after, /^This is a task workspace[^\n]*\n<!-- wsg:advisor -->\n[^\n]+\n<!-- \/wsg:advisor -->\n<!-- wsg:description -->\n`description\.md` is the task's description[^\n]*\n<!-- \/wsg:description -->\n\n## Why/m);
+      assert.match(after, /^This is a task workspace[^\n]*\n<!-- wsg:advisor -->\n[^\n]+\n<!-- \/wsg:advisor -->\n<!-- wsg:description -->\n`description\.md` is the task's description[^\n]*\n<!-- \/wsg:description -->\n<!-- wsg:stage-models -->/m);
     });
     it('saying it is new in 0.3.0, not that markers were missing', () => {
       assert.match(r1.out, /AGENTS\.md: added the <!-- wsg:advisor --> block \(new in wsg 0\.3\.0\)/);
@@ -7536,7 +7536,7 @@ wait`;
         assert.ok(absolute(r));
         assert.deepStrictEqual([r.slug, r.kind, r.legacy, r.title, r.changed], ['up-task', 'task', true, 'T', true]);
         assert.deepStrictEqual(r.rewrites, ['.claude/settings.json', 'AGENTS.md', 'CLAUDE.md', 'README.md'].map((f) => path.join(ws, f)));
-        assert.deepStrictEqual(r.creates, [path.join(ws, '.claude', 'wsg.json')]);
+        assert.deepStrictEqual(r.creates, [path.join(ws, '.claude', 'wsg.json'), path.join(ws, 'plan.md')]);
         assert.deepStrictEqual(r.leftAlone, []);
         assert.deepStrictEqual(r.verifyMissing, ['web']);
         assert.deepStrictEqual(r.blockers, { worktrees: [] });
@@ -7670,7 +7670,7 @@ wait`;
         it('CLAUDE.md only: AGENTS.md, settings.json, ws-kind and the rule made, the link a source', () => {
           assert.strictEqual(c.code, 0, c.all);
           assert.deepStrictEqual(c.doc.result.creates, [path.join('.claude', 'rules', 'web.md'), path.join('.claude', 'settings.json'), path.join('.claude', 'ws-kind'),
-            path.join('.claude', 'wsg.json'), 'AGENTS.md', 'mr-target-branch.txt', 'repo'].map((f) => path.join(co, f)));
+            path.join('.claude', 'wsg.json'), 'AGENTS.md', 'mr-target-branch.txt', 'plan.md', 'repo'].map((f) => path.join(co, f)));
           assert.deepStrictEqual(c.doc.result.rewrites, [path.join(co, 'CLAUDE.md')]);
           assert.strictEqual(c.doc.result.title, 'Claude only');
           assert.ok(generate.blockLines(read(co, 'AGENTS.md'), 'layout'));

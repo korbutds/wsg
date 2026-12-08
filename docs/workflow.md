@@ -88,20 +88,22 @@ the task's settings, rules and memory won't load, and history goes to the reposi
 
 ## Task work cycle
 
-1. **Reconnaissance** — no edits. Ticket, spec, code map. Result goes into `notes.md`.
-2. **Plan** — by a separate planning subagent, in `<ticket>-plan.md`.
-   One or two architect passes over the plan.
-3. **Implementation** — with a strong model, edit → commit on top, with an "ok" for each step.
-4. **Self-review**, then **independent review** by a subagent in a fresh context, not a fork.
-5. **Presentation** — once no findings remain, the history is rebuilt once. Go through
-   `checklist.md` first: tick each item with evidence, show the owner what is unchecked.
+Run `wsg stage get . --provider claude --json` (or `--provider codex`) before each stage.
+A task overrides its project, then global settings and built-in defaults. The built-in Claude
+families are Fable for plans and reviews, Opus for implementation, and Haiku for short text.
+Codex uses Astra for plans, implementation and reviews. Configure its cheap description model
+before delegating descriptions, summaries or commit text. The agent chooses the reasoning level by default.
 
-A task made with `wsg new --spec` adds two stages in front, each after the owner's "ok": `spec.md`,
-with `checklist.md` built from its acceptance criteria once it is approved, then `plan.md` from it;
-the last stage is the checklist review.
-
-The plan is written twice: before implementation and before review. Between unrelated tasks, `/clear`.
-Research that reads many files goes through subagents so it doesn't clog the main context.
+1. Read the ticket and code. For a spec task (`wsg new --spec`), have the owner approve
+   `spec.md` first, then build `checklist.md` from its acceptance criteria.
+2. Write a self-contained `plan.md` in the task directory and show it to the owner.
+3. After approval, start a fresh executor session in the task directory with the configured agent
+   and explicit model. Pass the plan file. The executor returns mismatches to the planner.
+   The terminal planner may complete a one-step task itself. If it cannot start the configured
+   provider, give the owner the required session and the plan path.
+4. Self-review, then start an independent review in a fresh session with the plan and the
+   actual changes, including uncommitted files.
+5. Tick checklist items with evidence and show the owner the remaining items.
 
 ## Team
 
