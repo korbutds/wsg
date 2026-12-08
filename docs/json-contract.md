@@ -356,6 +356,49 @@ each line keeps its own, a line moved off the end gets the file's, and the file 
 | `changed` | `false` when it is there already: nothing written |
 | `tasksMdUpdated` | whether `tasks.md` changed (planned, in a dry run): the block for a task, the section for a tracker task |
 
+### wave
+
+`wsg wave <task> [N|none]`: a task's wave in its epic's queue, kept in its `.claude/wsg.json`. Without a
+value it reads. The task is named and resolved as for `status`; its state and the epic's `tasks.md` are
+written in one transaction under the epic's lock, then the task's (`busy` when another command holds
+one; a dry run and a read take none). Refused, `invalid_input` with `result` present, the same document
+with `--dry-run` and without: a task that is not of an epic (reading too), a wave that is no whole number
+1..9999 or `none`, a change of an archived task. Refused before the plan, `result` `null`: no task, an
+epic, an unknown flag. Setting the wave it has is a no-op, `changed` `false`.
+
+`{workspace, task, epic, wave, previous, changed, title, previousTitle, files, tasksMdUpdated}`
+
+| Key | Value |
+|---|---|
+| `workspace`, `task`, `epic` | as in status |
+| `wave`, `previous` | the wave after and before, or `null` for none; equal when reading |
+| `changed` | `false` when reading, or setting the wave it has (nothing written) |
+| `title`, `previousTitle` | the task's title after and before |
+| `files` | the files whose first line was rewritten for the title: `[]` |
+| `tasksMdUpdated` | whether the epic's `tasks.md` changed (planned, in a dry run) |
+
+### block and unblock
+
+`wsg block <task> [--reason T] [--waits a,b]` replaces the task's blocked record with one of today:
+the reason (one line, at most 200 characters, no control characters, no `<!--` or `-->`), the tasks of
+the same epic it waits for, or both; at least one is given. A record with waits lifts by itself once
+they are all done (`wsg next`, `wsg list`), one without them only by `wsg unblock <task>`, which removes
+it. Written as `wave` writes. Refused, `invalid_input` with `result` present: a task that is not of an
+epic, a change of an archived task, `block` on a done task, a bad reason, a wait that is no slug, the
+task itself, no task of the epic or one that closes a circle (the circle is in the message). Refused
+before the plan, `result` `null`: no task, `block` without `--reason` and `--waits`, an epic, an
+unknown flag. The same reason and waits, or `unblock` of a task that is not blocked, is a no-op,
+`changed` `false`, and keeps the record's date.
+
+`{workspace, task, epic, blocked, previous, changed, tasksMdUpdated}`
+
+| Key | Value |
+|---|---|
+| `workspace`, `task`, `epic` | as in status |
+| `blocked`, `previous` | the record after and before, as `blocked` in list, or `null` |
+| `changed` | `false` when nothing was to change (nothing written) |
+| `tasksMdUpdated` | whether the epic's `tasks.md` changed (planned, in a dry run) |
+
 ### hide
 
 `wsg hide <KEY>`: a tracker task of an epic hidden locally. Its item under `## Other tasks` in
@@ -406,6 +449,10 @@ steps aside under a hidden name next to it while the epic is made). The state ke
 resumes a Claude Code session from those directories when the task's own has none. wsg never writes
 under `~/.claude`.
 
+Moving between epics keeps the task's `wave` and `blocked` record. Waits are resolved by task slug in
+the destination epic. A wait whose target is missing stays unmet and is reported by `wsg list` and
+`wsg check`. `--out` removes the moved task's `wave` and `blocked` fields.
+
 Refused, `invalid_input` with `result` present, the same document with `--dry-run` and without: an
 epic; an archived task, or an archived epic on either side; a task not right in `WS_ROOT`
 or in an epic right in it, or whose directory above is not the epic its state names; a target that is
@@ -413,7 +460,8 @@ not an epic (or, with `--new-epic`, one that exists); a name taken there, case i
 one of the epic's reserved names or its sources' names); different file systems; a worktree under the
 task git does not link both ways, one with a submodule checked out, a repository inside the task with
 worktrees of its own (each named in `blockers.worktrees`); a source named like one of the target
-epic's for another directory; a marker the render can't handle; a task whose directory and state
+epic's for another directory; a wait cycle that the move would create in the destination epic;
+a marker the render can't handle; a task whose directory and state
 disagree about its epic (a move that stopped between the rename and the state: README, Limitations). Refused before the plan, `invalid_input` with
 `result` `null`: neither or both of `--epic` and `--out`, `--new-epic` without `--epic`, `--title`
 without `--new-epic`, an unknown flag, an epic not right in `WS_ROOT`. A task where it would go
