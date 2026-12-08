@@ -60,6 +60,11 @@ Go through these in order. Each answer goes into its section of `AGENTS.md`, rep
 If the title is just the slug or not in English, propose a better one and update the `# ` heading
 of every file that repeats it.
 
+If an epic task's title starts with a wave number such as `8. `, use
+`wsg wave <task> --from-title --dry-run --json` to preview the migration. After the owner approves,
+`wsg wave <task> --from-title` stores the wave and removes the prefix from the title and matching
+template headings. Review warnings about headings that differ from the template.
+
 **An epic workspace** (`.claude/ws-kind` says `epic`) is one tracker epic; its tasks are made
 inside it later. Ask only for what its `AGENTS.md` has: what the epic delivers and why (`## Why`),
 the epic's ticket (syncing reads the tracker by it; `wsg check` warns while it is `FILL IN`), links

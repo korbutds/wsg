@@ -1091,6 +1091,191 @@ async function statusCommand(given, value, flags, needTask) {
   return 0;
 }
 
+// `wsg wave <task> [N|none]`, `wsg block <task> [--reason T] [--waits a,b]`, `wsg unblock <task>`: a
+// task's place in its epic's queue (lib/queue.js). One implementation, modelled on wsg status: the
+// task named as status names it, planned with nothing touched, then its state and the epic's
+// tasks.md written in one transaction under the epic's lock and the task's; a refused plan is the
+// same document with --dry-run and without. wsg wave <task> alone prints the wave.
+async function cmdWave(args) {
+  const { flags, pos } = parse(args, FLAGS.wave, 2);
+  const fromTitle = !!flags['--from-title'];
+  if (fromTitle && pos[1] !== undefined) invalid(t('queue.waveAndTitle'));
+  return queueCommand('wave', pos[0], flags, { value: pos[1], fromTitle });
+}
+
+async function cmdBlock(args) {
+  const { flags, pos } = parse(args, FLAGS.block, 1);
+  if (pos[0] && flags['--reason'] === undefined && flags['--waits'] === undefined) invalid(t('queue.blockWhat'));
+  return queueCommand('block', pos[0], flags, { reason: flags['--reason'], waits: flags['--waits'] });
+}
+
+async function cmdUnblock(args) {
+  const { flags, pos } = parse(args, FLAGS.unblock, 1);
+  return queueCommand('unblock', pos[0], flags, {});
+}
+
+async function cmdStart(args) {
+  const { flags, pos } = parse(args, FLAGS.start, 1);
+  return queueCommand('start', pos[0], flags, {});
+}
+
+// what: wave, block, unblock or start; given: the task as named; input: what the command was given.
+async function queueCommand(what, given, flags, input) {
+  if (!given) invalid(t(`queue.${what}Task`));
+  const W = lib('workspace');
+  const Q = lib('queue');
+  const found = targetWs(given);
+  if (found.legacy) invalid(t('cli.legacyWorkspace', { ws: found.ws }));
+  // As it is on disk, and the path the result gives as wsg list builds it: as wsg status does.
+  const ws = fs.realpathSync(found.ws);
+  currentWs = ws;
+  const asGiven = path.resolve(found.ws);
+  const shownWs = fs.lstatSync(asGiven).isSymbolicLink() ? ws : asGiven;
+  const readState = () => {
+    let st;
+    try {
+      st = W.readState(ws);
+    } catch (e) {
+      return invalid(e.message);
+    }
+    if (st.kind === 'epic') invalid(t(what === 'start' ? 'queue.startEpic' : 'queue.epic', { ws }));
+    return st;
+  };
+  let state = readState();
+  const setting = what !== 'wave' || input.value !== undefined || input.fromTitle;
+  const dryRun = !!flags['--dry-run'];
+  const planFrom = () => {
+    if (what === 'wave') return Q.planWave(ws, state, input.value, input.fromTitle);
+    if (what === 'block') return Q.planBlock(ws, state, input);
+    if (what === 'unblock') return Q.planUnblock(ws, state);
+    return Q.planStart(ws, state);
+  };
+  let plan = planFrom();
+  // Refuse the same invalid plan with or without --dry-run. For writes, lock the epic first,
+  // then the task, and plan again from the state under those locks.
+  const releases = [];
+  if (setting && !dryRun && !plan.errors.length) {
+    if (plan.epicWs) releases.push(lock(plan.epicWs));
+    releases.push(lock(ws));
+    state = readState();
+    plan = planFrom();
+  }
+  const release = () => { while (releases.length) releases.pop()(); };
+  const ui = lib('ui');
+  const json = J.active();
+  const task = path.basename(ws);
+  // The result --json gives, read, planned or done: every key always there, the paths absolute.
+  const result = (done = null) => ({
+    workspace: shownWs,
+    task,
+    epic: state.epic ? state.epic.slug : null,
+    ...(what === 'wave' ? { wave: plan.wave } : what === 'start' ? { started: plan.started } : { blocked: plan.blocked }),
+    previous: plan.previous,
+    changed: plan.changed,
+    ...(what === 'wave' ? { title: plan.title, previousTitle: plan.previousTitle, files: plan.files } : {}),
+    tasksMdUpdated: done ? done.tasksMdUpdated : plan.tasksMdUpdated,
+  });
+  if (json && plan.errors.length) {
+    release();
+    return J.fail('invalid_input', plan.errors[0], { details: plan.errors, result: result(), warnings: plan.warnings });
+  }
+  if (!setting && plan.errors.length) {
+    for (const e of plan.errors) process.stderr.write(`wsg: ${e}\n`);
+    return INVALID;
+  }
+  if (!setting || (dryRun && json)) {
+    if (json) return J.succeed(result(), { warnings: plan.warnings });
+    // The wave alone on stdout, for a script; a warning about it on stderr.
+    process.stdout.write(`${plan.wave === null ? 'none' : plan.wave}\n`);
+    for (const w of plan.warnings) process.stderr.write(`wsg: ${w}\n`);
+    return 0;
+  }
+  if (dryRun) {
+    process.stdout.write(`${JSON.stringify({ ...result(), errors: plan.errors, warnings: plan.warnings }, null, 2)}\n`);
+    return plan.errors.length ? INVALID : 0;
+  }
+  if (plan.errors.length) {
+    release();
+    for (const e of plan.errors) process.stderr.write(`wsg: ${e}\n`);
+    return INVALID;
+  }
+  if (!json) for (const w of plan.warnings) ui.warn(w);
+  if (!plan.changed) {
+    release();
+    if (json) return J.succeed(result(), { warnings: plan.warnings });
+    if (what === 'wave') ui.ok(t('queue.waveSame', { task, wave: plan.wave === null ? 'none' : plan.wave }));
+    else if (what === 'start') ui.ok(t('queue.startSame', { task, date: plan.started }));
+    else ui.ok(t(what === 'block' ? 'queue.blockSame' : 'queue.unblockSame', { task }));
+    return 0;
+  }
+  let done;
+  try {
+    done = await Q.applyQueue(ws, plan);
+  } catch (e) {
+    if (e && e.name === 'Interrupted') {
+      if (json) return J.fail('interrupted', cancelled(e), { ...J.rollbackOf(e, ws), warnings: plan.warnings });
+      process.stderr.write(`${cancelled(e)}\n`);
+      return 130;
+    }
+    // A write that failed: both files put back as far as it went (guarded() in lib/generate.js).
+    if (json && e && e.rollback) return J.fail('step_failed', String(e.message), { ...J.rollbackOf(e, ws), warnings: plan.warnings });
+    throw e;
+  }
+  release();
+  if (json) return J.succeed(result(done), { warnings: plan.warnings });
+  if (what === 'wave') {
+    const shown = (n) => (n === null ? 'none' : n);
+    ui.head(t('queue.waveSet', { task, previous: shown(plan.previous), wave: shown(plan.wave) }));
+    if (input.fromTitle) ui.info(t('queue.titleSet', { title: plan.title }));
+  } else if (what === 'block') {
+    ui.head(t('queue.blockSet', { task }));
+    if (plan.blocked.reason) ui.info(t('queue.blockReason', { reason: plan.blocked.reason }));
+    if (plan.blocked.waits.length) ui.info(t('queue.blockWaits', { list: plan.blocked.waits.join(', ') }));
+  } else if (what === 'start') ui.head(t('queue.started', { task, date: plan.started }));
+  else ui.head(t('queue.unblocked', { task }));
+  if (done.tasksMdUpdated) ui.info(t('cli.statusTasksMd', { file: path.join(plan.epicWs, 'tasks.md') }));
+  return 0;
+}
+
+// `wsg next [<epic>]`: the queue of an epic (lib/queue.js nextOf) — what is next, what is ready, what
+// waits and for what. Only reads, as wsg list does, from the same entry. The epic named, by <epic> or
+// --ws, else the one you are in, or the epic of the task you are in.
+function cmdNext(args) {
+  const { flags, pos } = parse(args, FLAGS.next, 1);
+  if (pos[0] !== undefined && flags['--ws'] !== undefined) invalid(t('next.twoEpics'));
+  const explicit = pos[0] !== undefined || flags['--ws'] !== undefined;
+  const found = targetWs(pos[0] !== undefined ? pos[0] : flags['--ws']);
+  if (!found) invalid(t('cli.notInWorkspace'));
+  if (found.legacy) invalid(t('cli.legacyWorkspace', { ws: found.ws }));
+  const W = lib('workspace');
+  const read = (dir) => {
+    try {
+      return W.readState(dir);
+    } catch (e) {
+      return invalid(e.message);
+    }
+  };
+  // Keep the paths wsg list gives. A workspace symlink names its target, not a list entry.
+  let ws = path.resolve(found.ws);
+  if (fs.lstatSync(ws).isSymbolicLink()) ws = fs.realpathSync(ws);
+  const st = read(ws);
+  if (!explicit && st.kind === 'task' && st.epic) {
+    try {
+      ({ epicWs: ws } = lib('queue').epicForTask(fs.realpathSync(ws), st));
+    } catch (e) {
+      invalid(e.message);
+    }
+  } else if (st.kind !== 'epic') invalid(t('next.epicOnly', { ws, kind: st.kind }));
+  const r = lib('queue').nextOf(lib('list').entry(ws));
+  if (J.active()) return J.succeed(r);
+  const named = (x) => (x.title && x.title !== x.slug ? `${x.slug} — ${x.title}` : x.slug);
+  const out = r.next.length ? r.next.map(named) : [t('next.none', { epic: r.epic })];
+  for (const x of r.waiting) out.push(t('next.waiting', { task: x.slug, list: x.waitingFor.join(', ') }));
+  for (const x of r.blocked) out.push(t('next.blocked', { task: x.slug, reason: x.blocked.reason || '-' }));
+  process.stdout.write(`${out.join('\n')}\n`);
+  return 0;
+}
+
 // `wsg describe <task>` prints a task's description for the owner (lib/describe.js); with --text,
 // --from or --clear it sets or removes it. The task is named and resolved as wsg status resolves it:
 // a slug, <epic>/<task> or a path, as it is on disk. An epic has none, a 0.1 workspace is refused,
@@ -2342,9 +2527,14 @@ const COMMANDS = {
   team: cmdTeam,
   check: cmdCheck,
   list: cmdList,
+  next: cmdNext,
   status: cmdStatus,
   close: cmdClose,
   describe: cmdDescribe,
+  wave: cmdWave,
+  block: cmdBlock,
+  unblock: cmdUnblock,
+  start: cmdStart,
   context: cmdContext,
   stage: cmdStage,
   mcp: cmdMcp,

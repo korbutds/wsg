@@ -930,6 +930,87 @@ function make(slug, sources = [], extra = [], env = {}) {
     git(rel, ['config', '--unset', 'worktree.useRelativePaths']);
   }
 
+  console.log('\na task with a place in its epic\'s queue');
+  {
+    // wave and blocked written by hand, as wsg wave and wsg block write them.
+    for (const [e, tasks] of [['queue-a', ['lead', 'tail']], ['queue-b', ['other']]]) {
+      assert.strictEqual(wsg(['new', e, '--kind', 'epic', '--no-launch']).code, 0);
+      for (const x of tasks) assert.strictEqual(wsg(['new', x, '--epic', e, '--no-code', '--no-launch']).code, 0);
+    }
+    const queued = (dir) => {
+      const f = path.join(dir, '.claude', 'wsg.json');
+      const st = JSON.parse(fs.readFileSync(f, 'utf8'));
+      fs.writeFileSync(f, `${JSON.stringify({ ...st, wave: 3, blocked: { date: '2026-12-08', reason: 'the API first', waits: ['lead'] } }, null, 2)}\n`);
+    };
+    queued(path.join(wsRoot, 'queue-a', 'tail'));
+    const out = wsg(['move', 'queue-a/tail', '--out']);
+    const st = readState(path.join(wsRoot, 'tail'));
+    it('--out: the state reads, wave and blocked gone with the epic', () => {
+      assert.strictEqual(out.code, 0, out.all);
+      assert.strictEqual(W.stateProblem(st), '');
+      assert.deepStrictEqual([st.wave, st.blocked], [undefined, undefined]);
+    });
+    assert.strictEqual(wsg(['move', 'tail', '--epic', 'queue-a']).code, 0);
+    queued(path.join(wsRoot, 'queue-a', 'tail'));
+    const sourceMd = path.join(wsRoot, 'queue-a', 'tasks.md');
+    const targetMd = path.join(wsRoot, 'queue-b', 'tasks.md');
+    assert.strictEqual(wsg(['refresh', '--ws', 'queue-a']).code, 0);
+    const dry = json(['move', 'queue-a/tail', '--epic', 'queue-b', '--dry-run']);
+    const into = wsg(['move', 'queue-a/tail', '--epic', 'queue-b']);
+    const moved = readState(path.join(wsRoot, 'queue-b', 'tail'));
+    const listed = json(['list']).doc.result.workspaces.find((w) => w.slug === 'queue-b').tasks.find((x) => x.slug === 'tail');
+    it('into another epic: wave and blocked kept, the state reads', () => {
+      assert.strictEqual(into.code, 0, into.all);
+      assert.strictEqual(W.stateProblem(moved), '');
+      assert.strictEqual(moved.wave, 3);
+      assert.deepStrictEqual(moved.blocked.waits, ['lead']);
+    });
+    it('into another epic: a wait for a task of the old one is reported, and still waits', () => {
+      assert.strictEqual(listed.queue, 'waiting');
+      assert.deepStrictEqual(listed.waitingFor, ['lead']);
+      assert.match(listed.problems.join('\n'), /waits for lead, which is no task of its epic/);
+    });
+    it('the virtual move predicts both queue renders and the real move updates them', () => {
+      assert.strictEqual(dry.code, 0, dry.all);
+      assert.deepStrictEqual(dry.doc.result.tasksMdUpdated, { from: true, to: true });
+      assert.match(fs.readFileSync(sourceMd, 'utf8'), /<!-- wsg:queue -->\nNo waves or blocks set\./);
+      assert.match(fs.readFileSync(targetMd, 'utf8'), /- Wave 3: `tail\/` \(waits for `lead\/`: the API first\)/);
+    });
+  }
+
+  console.log('\na move that would close a wait cycle');
+  {
+    const from = make('cycle-from', [], ['--kind', 'epic']);
+    const to = make('cycle-to', [], ['--kind', 'epic']);
+    make('first', [], ['--epic', 'cycle-from', '--no-code']);
+    make('second', [], ['--epic', 'cycle-from', '--no-code']);
+    const run = (args) => {
+      const r = wsg(args);
+      assert.strictEqual(r.code, 0, r.all);
+    };
+    run(['block', 'cycle-from/second', '--waits', 'first']);
+    run(['move', 'cycle-from/second', '--epic', 'cycle-to']);
+    make('second', [], ['--epic', 'cycle-from', '--no-code']);
+    run(['block', 'cycle-from/first', '--waits', 'second']);
+
+    const args = ['move', 'cycle-from/first', '--epic', 'cycle-to'];
+    for (const flags of [['--dry-run'], []]) {
+      it(`a cycle refuses the ${flags.length ? 'dry run' : 'move'} before either epic changes`, () => {
+        const before = [tree(from), tree(to)];
+        const r = json([...args, ...flags]);
+        assert.strictEqual(r.code, 2, r.all);
+        assert.match(r.doc.error.message, /the tasks would wait for each other: first -> second -> first/);
+        assert.deepStrictEqual([tree(from), tree(to)], before);
+      });
+    }
+    it('a task whose state names another epic does not create a wait cycle', () => {
+      const second = path.join(to, 'second');
+      writeState(second, { ...readState(second), epic: { slug: 'cycle-from' } });
+      run(args);
+      assert.deepStrictEqual(readState(path.join(to, 'first')).blocked.waits, ['second']);
+    });
+  }
+
   console.log('\nws: the session from before the move');
   {
     const ws = make('crate');
