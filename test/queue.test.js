@@ -344,6 +344,160 @@ const epicWith = (slug, tasks) => {
     writeState(pay, st);
   }
 
+  console.log('wsg wave --from-title');
+  {
+    const ep = epicWith('migration', ['pay', 'foreign']);
+    const pay = path.join(ep, 'pay');
+    const foreign = path.join(ep, 'foreign');
+    const headings = {
+      'AGENTS.md': '# ',
+      'CLAUDE.md': '# ',
+      'README.md': '# pay — ',
+      'notes.md': '# Notes: ',
+      'checklist.md': '# Checklist: ',
+      'spec.md': '# Spec: ',
+      'plan.md': '# Plan: ',
+      '.learnings/LEARNINGS.md': '# LEARNINGS — ',
+      '.learnings/ERRORS.md': '# ERRORS — ',
+    };
+    const oldTitle = '08. Paiement';
+    const suffix = Buffer.from([0x0d, 0x0a, 0xff, 0x0a]);
+    const write = (ws, rel, body) => fs.writeFileSync(path.join(ws, rel), body);
+    const read = (ws, rel) => fs.readFileSync(path.join(ws, rel));
+    const fileBody = (heading, title) => Buffer.concat([Buffer.from(heading + title), suffix]);
+    const args = ['wave', 'migration/pay', '--from-title'];
+    writeState(pay, { ...readState(pay), title: oldTitle, wave: 8, status: 'done', closed: '2026-12-01' });
+    for (const [rel, heading] of Object.entries(headings)) write(pay, rel, fileBody(heading, oldTitle));
+    it('previews every matching heading, and rewrites only the first line on a done task', () => {
+      const dry = json([...args, '--dry-run']);
+      assert.strictEqual(dry.code, 0, dry.all);
+      const { wave, previous, title, previousTitle, files, changed } = dry.doc.result;
+      assert.deepStrictEqual({ wave, previous, title, previousTitle, changed }, {
+        wave: 8, previous: 8, title: 'Paiement', previousTitle: oldTitle, changed: true,
+      });
+      assert.deepStrictEqual(files, Object.keys(headings));
+      assert.strictEqual(readState(pay).title, oldTitle);
+      for (const [rel, heading] of Object.entries(headings)) assert.deepStrictEqual(read(pay, rel), fileBody(heading, oldTitle));
+
+      const applied = json(args);
+      assert.strictEqual(applied.code, 0, applied.all);
+      assert.deepStrictEqual(applied.doc.result, dry.doc.result);
+      assert.strictEqual(readState(pay).title, 'Paiement');
+      assert.strictEqual(readState(pay).status, 'done');
+      assert.strictEqual(readState(pay).wave, 8);
+      assert.match(read(ep, 'tasks.md').toString(), /pay\/` — Paiement/);
+      for (const [rel, heading] of Object.entries(headings)) assert.deepStrictEqual(read(pay, rel), fileBody(heading, 'Paiement'));
+    });
+    it('leaves a divergent first line as it is, even if a later line matches', () => {
+      writeState(foreign, { ...readState(foreign), title: '2. Foreign' });
+      const body = '# Foreign title\n\n# Notes: 2. Foreign\n';
+      write(foreign, 'notes.md', body);
+      const r = json(['wave', 'migration/foreign', '--from-title']);
+      assert.strictEqual(r.code, 0, r.all);
+      assert.ok(!r.doc.result.files.includes('notes.md'));
+      assert.ok(r.doc.warnings.some((warning) => warning.includes('notes.md')));
+      assert.strictEqual(read(foreign, 'notes.md').toString(), body);
+    });
+    it('refuses a missing prefix, out-of-range wave, explicit value, standalone task or archived task', () => {
+      const solo = path.join(wsRoot, 'solo');
+      writeState(solo, { ...readState(solo), title: '2. Solo' });
+      assert.match(json(['wave', 'solo', '--from-title']).doc.error.message, /not a task of an epic/);
+      assert.match(json([...args, '8']).doc.error.message, /both/);
+      const st = readState(pay);
+      for (const title of ['Paiement', '0. Pay', '10000. Pay', '2. ']) {
+        writeState(pay, { ...st, title });
+        const r = json(args);
+        const d = json([...args, '--dry-run']);
+        assert.strictEqual(r.code, 2, r.all);
+        assert.deepStrictEqual(d.doc.result, r.doc.result);
+        assert.deepStrictEqual(d.doc.error, r.doc.error);
+        assert.strictEqual(readState(pay).title, title);
+      }
+      writeState(pay, { ...st, title: '2. Pay', version: 4, status: 'archived', archive: {
+        date: '2026-12-01', previous: { status: 'done', closed: '2026-11-30' }, sources: [],
+      } });
+      assert.match(json(args).doc.error.message, /is archived/);
+      writeState(pay, st);
+    });
+    it('migrates the title while leaving a linked plan and its target untouched', () => {
+      const ep = epicWith('linked-plan', ['pay']);
+      const pay = path.join(ep, 'pay');
+      const workspacePlan = path.join(pay, 'plan.md');
+      const target = path.join(ep, 'shared-plan.md');
+      const body = fileBody('# Plan: ', oldTitle);
+      writeState(pay, { ...readState(pay), title: oldTitle });
+      fs.writeFileSync(target, body);
+      fs.unlinkSync(workspacePlan);
+      fs.symlinkSync(target, workspacePlan);
+      const args = ['wave', 'linked-plan/pay', '--from-title'];
+
+      const dry = json([...args, '--dry-run']);
+      assert.strictEqual(dry.code, 0, dry.all);
+      assert.ok(dry.doc.warnings.includes('plan.md: symbolic link left untouched'));
+      assert.ok(!dry.doc.result.files.includes('plan.md'));
+      assert.strictEqual(readState(pay).title, oldTitle);
+      assert.strictEqual(fs.readlinkSync(workspacePlan), target);
+      assert.deepStrictEqual(fs.readFileSync(target), body);
+
+      const applied = json(args);
+      assert.strictEqual(applied.code, 0, applied.all);
+      assert.deepStrictEqual(applied.doc.result, dry.doc.result);
+      assert.deepStrictEqual(applied.doc.warnings, dry.doc.warnings);
+      assert.strictEqual(readState(pay).title, 'Paiement');
+      assert.strictEqual(readState(pay).wave, 8);
+      assert.strictEqual(fs.readlinkSync(workspacePlan), target);
+      assert.deepStrictEqual(fs.readFileSync(target), body);
+    });
+    it('refuses a heading symlink or an ancestor symlink before doing any writes', () => {
+      writeState(foreign, { ...readState(foreign), title: '2. Foreign' });
+      const target = path.join(pay, 'notes.md');
+      const saved = fs.readFileSync(target);
+      const notes = path.join(foreign, 'notes.md');
+      fs.unlinkSync(notes);
+      fs.symlinkSync(target, notes);
+      const foreignArgs = ['wave', 'migration/foreign', '--from-title'];
+      assert.match(json(foreignArgs).doc.error.message, /not a (regular )?file/);
+      assert.deepStrictEqual(fs.readFileSync(target), saved);
+      fs.unlinkSync(notes);
+      const learnings = path.join(foreign, '.learnings');
+      fs.renameSync(learnings, `${learnings}.bak`);
+      fs.symlinkSync(path.join(pay, '.learnings'), learnings);
+      assert.match(json(foreignArgs).doc.error.message, /symlink/);
+      assert.strictEqual(readState(foreign).title, '2. Foreign');
+      fs.unlinkSync(learnings);
+      fs.renameSync(`${learnings}.bak`, learnings);
+    });
+    const G = require('../lib/generate');
+    const rollbackPlan = (() => {
+      writeState(pay, { ...readState(pay), title: oldTitle });
+      for (const [rel, heading] of Object.entries(headings)) write(pay, rel, fileBody(heading, oldTitle));
+      return Q.planWave(pay, readState(pay), undefined, true);
+    })();
+    const saved = Object.keys(headings).map((rel) => read(pay, rel));
+    const oldState = raw(pay);
+    const oldTasks = read(ep, 'tasks.md');
+    const writeOwned = G.writeOwned;
+    let failure;
+    try {
+      G.writeOwned = (...params) => {
+        if (params[1] === 'notes.md') throw new Error('injected heading write failure');
+        return writeOwned(...params);
+      };
+      await Q.applyQueue(pay, rollbackPlan);
+    } catch (e) {
+      failure = e;
+    } finally {
+      G.writeOwned = writeOwned;
+    }
+    it('restores the state and earlier headings when a later heading write fails', () => {
+      assert.deepStrictEqual(rollbackPlan.errors, []);
+      assert.strictEqual(failure?.rollback, 'done');
+      assert.strictEqual(raw(pay), oldState);
+      assert.deepStrictEqual(read(ep, 'tasks.md'), oldTasks);
+      assert.deepStrictEqual(Object.keys(headings).map((rel) => read(pay, rel)), saved);
+    });
+  }
+
   console.log('wsg block and wsg unblock');
   {
     const ep = path.join(wsRoot, 'shop');

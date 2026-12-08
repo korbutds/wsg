@@ -362,13 +362,19 @@ each line keeps its own, a line moved off the end gets the file's, and the file 
 
 ### wave
 
-`wsg wave <task> [N|none]`: a task's wave in its epic's queue, kept in its `.claude/wsg.json`. Without a
-value it reads. The task is named and resolved as for `status`; its state and the epic's `tasks.md` are
+`wsg wave <task> [N|none|--from-title]`: a task's wave in its epic's queue, kept in its `.claude/wsg.json`.
+Without a value or `--from-title` it reads. The task is named and resolved as for `status`; its state and the epic's `tasks.md` are
 written in one transaction under the epic's lock, then the task's (`busy` when another command holds
 one; a dry run and a read take none). Refused, `invalid_input` with `result` present, the same document
 with `--dry-run` and without: a task that is not of an epic (reading too), a wave that is no whole number
-1..9999 or `none`, a change of an archived task. Refused before the plan, `result` `null`: no task, an
-epic, an unknown flag. Setting the wave it has is a no-op, `changed` `false`.
+1..9999 or `none`, a change of an archived task, or `--from-title` without a valid numbered prefix.
+Refused before the plan, `result` `null`: no task, an epic, an unknown flag, or both a value and
+`--from-title`. Setting the wave it has is a no-op, `changed` `false`.
+
+`--from-title` takes a leading `N. ` from the title (including on done tasks), saves the wave and
+removes that prefix. The transaction rewrites first lines that exactly match the old template
+heading. Divergent headings and a symbolic link at `plan.md` are left as they are, with a warning.
+The migration does not read or write the target of the link.
 
 `{workspace, task, epic, wave, previous, changed, title, previousTitle, files, tasksMdUpdated}`
 
@@ -376,9 +382,9 @@ epic, an unknown flag. Setting the wave it has is a no-op, `changed` `false`.
 |---|---|
 | `workspace`, `task`, `epic` | as in status |
 | `wave`, `previous` | the wave after and before, or `null` for none; equal when reading |
-| `changed` | `false` when reading, or setting the wave it has (nothing written) |
+| `changed` | whether the wave or the title changes |
 | `title`, `previousTitle` | the task's title after and before |
-| `files` | the files whose first line was rewritten for the title: `[]` |
+| `files` | task-relative paths of headings rewritten (planned in a dry run); `[]` without `--from-title` |
 | `tasksMdUpdated` | whether the epic's `tasks.md` changed (planned, in a dry run) |
 
 ### block and unblock

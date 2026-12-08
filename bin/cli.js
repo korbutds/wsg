@@ -1098,7 +1098,9 @@ async function statusCommand(given, value, flags, needTask) {
 // same document with --dry-run and without. wsg wave <task> alone prints the wave.
 async function cmdWave(args) {
   const { flags, pos } = parse(args, FLAGS.wave, 2);
-  return queueCommand('wave', pos[0], flags, { value: pos[1] });
+  const fromTitle = !!flags['--from-title'];
+  if (fromTitle && pos[1] !== undefined) invalid(t('queue.waveAndTitle'));
+  return queueCommand('wave', pos[0], flags, { value: pos[1], fromTitle });
 }
 
 async function cmdBlock(args) {
@@ -1135,9 +1137,9 @@ async function queueCommand(what, given, flags, input) {
     return st;
   };
   let state = readState();
-  const setting = what !== 'wave' || input.value !== undefined;
+  const setting = what !== 'wave' || input.value !== undefined || input.fromTitle;
   const dryRun = !!flags['--dry-run'];
-  const planFrom = () => (what === 'wave' ? Q.planWave(ws, state, input.value)
+  const planFrom = () => (what === 'wave' ? Q.planWave(ws, state, input.value, input.fromTitle)
     : what === 'block' ? Q.planBlock(ws, state, input) : Q.planUnblock(ws, state));
   let plan = planFrom();
   // Refuse the same invalid plan with or without --dry-run. For writes, lock the epic first,
@@ -1214,6 +1216,7 @@ async function queueCommand(what, given, flags, input) {
   if (what === 'wave') {
     const shown = (n) => (n === null ? 'none' : n);
     ui.head(t('queue.waveSet', { task, previous: shown(plan.previous), wave: shown(plan.wave) }));
+    if (input.fromTitle) ui.info(t('queue.titleSet', { title: plan.title }));
   } else if (what === 'block') {
     ui.head(t('queue.blockSet', { task }));
     if (plan.blocked.reason) ui.info(t('queue.blockReason', { reason: plan.blocked.reason }));
