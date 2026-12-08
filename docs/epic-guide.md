@@ -204,6 +204,22 @@ From the epic session (`/wsg-epic-sync` in Claude Code), and as step 1 of Starti
    nothing. With a tool, nothing is skipped: an issue you can't place is listed all the same, and
    said to the owner.
 
+## Choosing the next task
+
+Run `wsg next <epic>` to see the next tasks and what the waiting tasks need. The lowest wave
+with ready tasks comes first, and tasks of one wave may run in parallel. Tasks without a wave
+come after numbered waves. Within a wave, the order comes from `wsg reorder`.
+
+Propose the waves and any dependencies to the owner. After the owner confirms them, record the
+priority with `wsg wave <epic>/<task> N` and dependencies with
+`wsg block <epic>/<task> --waits a,b [--reason T]`. A task can go ahead once all its waits are
+done, regardless of wave. A block with only a reason stays in force until `wsg unblock`.
+The generated `<!-- wsg:queue -->` block in `tasks.md` reflects this data. Keep discussion
+and notes outside the markers.
+
+At the start of work, `wsg start .` in the task directory records the date and stops the task
+from being offered as next. Follow the task's rules for writes.
+
 ## Owner rules
 
 The epic's `## Owner rules` section in its `AGENTS.md` holds the rules for every task of it. Each

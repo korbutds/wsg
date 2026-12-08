@@ -411,6 +411,8 @@ const BYPASS = [
   [bash(`${W} block shop/pay --reason --dry-run`), false, 'block: --dry-run as the value of --reason'],
   [bash(`${W} unblock shop/pay`), false, 'unblock writes'],
   [bash(`${W} unblock shop/pay --dry-run --json`), true, 'unblock, a dry run as JSON'],
+  [bash(`${W} start shop/pay`), false, 'start writes'],
+  [bash(`${W} start . --dry-run --json`), true, 'start, a dry run as JSON'],
   [bash(`${W} close shop/pay`), false, 'close without --dry-run closes'],
   [bash(`${W} close shop/pay --json`), false, 'close --json without --dry-run closes'],
   [bash(`${W} close shop/pay --dry-run`), true, 'close, a dry run'],

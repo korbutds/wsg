@@ -1114,7 +1114,12 @@ async function cmdUnblock(args) {
   return queueCommand('unblock', pos[0], flags, {});
 }
 
-// what: wave, block or unblock; given: the task as named; input: what the command was given.
+async function cmdStart(args) {
+  const { flags, pos } = parse(args, FLAGS.start, 1);
+  return queueCommand('start', pos[0], flags, {});
+}
+
+// what: wave, block, unblock or start; given: the task as named; input: what the command was given.
 async function queueCommand(what, given, flags, input) {
   if (!given) invalid(t(`queue.${what}Task`));
   const W = lib('workspace');
@@ -1133,20 +1138,24 @@ async function queueCommand(what, given, flags, input) {
     } catch (e) {
       return invalid(e.message);
     }
-    if (st.kind === 'epic') invalid(t('queue.epic', { ws }));
+    if (st.kind === 'epic') invalid(t(what === 'start' ? 'queue.startEpic' : 'queue.epic', { ws }));
     return st;
   };
   let state = readState();
   const setting = what !== 'wave' || input.value !== undefined || input.fromTitle;
   const dryRun = !!flags['--dry-run'];
-  const planFrom = () => (what === 'wave' ? Q.planWave(ws, state, input.value, input.fromTitle)
-    : what === 'block' ? Q.planBlock(ws, state, input) : Q.planUnblock(ws, state));
+  const planFrom = () => {
+    if (what === 'wave') return Q.planWave(ws, state, input.value, input.fromTitle);
+    if (what === 'block') return Q.planBlock(ws, state, input);
+    if (what === 'unblock') return Q.planUnblock(ws, state);
+    return Q.planStart(ws, state);
+  };
   let plan = planFrom();
   // Refuse the same invalid plan with or without --dry-run. For writes, lock the epic first,
   // then the task, and plan again from the state under those locks.
   const releases = [];
   if (setting && !dryRun && !plan.errors.length) {
-    releases.push(lock(plan.epicWs));
+    if (plan.epicWs) releases.push(lock(plan.epicWs));
     releases.push(lock(ws));
     state = readState();
     plan = planFrom();
@@ -1160,7 +1169,7 @@ async function queueCommand(what, given, flags, input) {
     workspace: shownWs,
     task,
     epic: state.epic ? state.epic.slug : null,
-    ...(what === 'wave' ? { wave: plan.wave } : { blocked: plan.blocked }),
+    ...(what === 'wave' ? { wave: plan.wave } : what === 'start' ? { started: plan.started } : { blocked: plan.blocked }),
     previous: plan.previous,
     changed: plan.changed,
     ...(what === 'wave' ? { title: plan.title, previousTitle: plan.previousTitle, files: plan.files } : {}),
@@ -1195,6 +1204,7 @@ async function queueCommand(what, given, flags, input) {
     release();
     if (json) return J.succeed(result(), { warnings: plan.warnings });
     if (what === 'wave') ui.ok(t('queue.waveSame', { task, wave: plan.wave === null ? 'none' : plan.wave }));
+    else if (what === 'start') ui.ok(t('queue.startSame', { task, date: plan.started }));
     else ui.ok(t(what === 'block' ? 'queue.blockSame' : 'queue.unblockSame', { task }));
     return 0;
   }
@@ -1221,7 +1231,8 @@ async function queueCommand(what, given, flags, input) {
     ui.head(t('queue.blockSet', { task }));
     if (plan.blocked.reason) ui.info(t('queue.blockReason', { reason: plan.blocked.reason }));
     if (plan.blocked.waits.length) ui.info(t('queue.blockWaits', { list: plan.blocked.waits.join(', ') }));
-  } else ui.head(t('queue.unblocked', { task }));
+  } else if (what === 'start') ui.head(t('queue.started', { task, date: plan.started }));
+  else ui.head(t('queue.unblocked', { task }));
   if (done.tasksMdUpdated) ui.info(t('cli.statusTasksMd', { file: path.join(plan.epicWs, 'tasks.md') }));
   return 0;
 }
@@ -2523,6 +2534,7 @@ const COMMANDS = {
   wave: cmdWave,
   block: cmdBlock,
   unblock: cmdUnblock,
+  start: cmdStart,
   context: cmdContext,
   stage: cmdStage,
   mcp: cmdMcp,

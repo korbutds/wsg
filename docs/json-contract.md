@@ -6,7 +6,8 @@ messages, a crash's stack). This file describes `schemaVersion` 1, as `lib/json.
 `bin/cli.js` produce it.
 
 Commands that take `--json`: `new`, `add`, `remove`, `refresh`, `check`, `list`, `status`, `close`,
-`describe`, `move`, `context add`, `context note`, `context remove`, `context list`, `mcp add`, `mcp remove`,
+`describe`, `wave`, `block`, `unblock`, `start`, `next`, `archive`, `unarchive`, `reorder`,
+`hide`, `move`, `promote`, `upgrade`, `context add`, `context note`, `context remove`, `context list`, `mcp add`, `mcp remove`,
 `mcp disable`, `mcp enable`, `mcp list`, `studio install`, and `wsg --version --json`. Any other command given `--json` refuses it as an unknown flag, in the
 envelope (`invalid_input`). `--json` is read before anything else can refuse, so a flag error, a
 settings file that can't be read or an unknown command is an envelope too.
@@ -16,7 +17,7 @@ settings file that can't be read or an unknown command is an envelope too.
 - Every key described here is always present. The tables list them in the order wsg prints them
   today, but don't rely on key order: read keys by name. A value that is unknown or does not apply
   is `null`; a list is always a list, possibly empty.
-- Dates are UTC dates, `YYYY-MM-DD`: `created`, `closed`, and the date in a `[done <date>]` marker.
+- Dates are UTC dates, `YYYY-MM-DD`: `created`, `closed`, `started`, and the date in a `[done <date>]` marker.
   Near midnight they can differ from the local date.
 - Paths are absolute.
 - `error.code`, `error.rollback`, `kind`, `mode`, `status` and `level` are stable values to branch
@@ -168,6 +169,7 @@ and tasks in `WS_ROOT` — each epic's tasks in its `tasks`. Each entry:
 | `epic` | the epic its state names, or `null` |
 | `wave` | a task's wave in its epic's queue (`wsg wave`), 1..9999; `null` without one and for anything but a task of an epic |
 | `blocked` | a task's blocked record (`wsg block`): `{date, reason, waits}` — the date it was set, why (`null` when not given), the slugs of the tasks of its epic it waits for (`[]` when none); `null` when not blocked |
+| `started` | the date `wsg start` first recorded work on the task, or `null` |
 | `waitingFor` | for a task in its epic's queue: the slugs of `blocked.waits` it still waits for — not done (a task archived when it was done counts as done), or no task of the epic (`problems` says so); `[]` for anything else |
 | `queue` | for a task in its epic's queue (open and not archived; the epic's `tasks`): `blocked` — a record without waits, lifted only by `wsg unblock`; `waiting` — `waitingFor` is not empty; `started`; `ready`; `next` — the ready ones of the lowest wave that has one, a task without a wave after every wave. `null` for a task in review, done or archived, one whose state does not read, and anything not in an epic's `tasks` |
 | `moved` | a task `wsg move` moved: `[{from, to, at}]`, its directory before and after each move, as on disk, and the date, oldest first; else `[]` |
@@ -409,6 +411,22 @@ unknown flag. The same reason and waits, or `unblock` of a task that is not bloc
 | `changed` | `false` when nothing was to change (nothing written) |
 | `tasksMdUpdated` | whether the epic's `tasks.md` changed (planned, in a dry run) |
 
+### start
+
+`wsg start <task>` records the current UTC date in `.claude/wsg.json` for a standalone task or a
+task of an epic. An epic task's queue is rendered again. Done and archived tasks are refused with
+`invalid_input`. A repeat call succeeds with the original date and writes nothing.
+Use a version with `wsg start` when promoting a started task so promotion drops this task-only key.
+
+`{workspace, task, epic, started, previous, changed, tasksMdUpdated}`
+
+| Key | Value |
+|---|---|
+| `workspace`, `task`, `epic` | the task's directory, its slug, and the epic's slug or `null` for a standalone task |
+| `started`, `previous` | the resulting date and the date before the command, or `null` where unset |
+| `changed` | whether the date was set (planned with `--dry-run`) |
+| `tasksMdUpdated` | whether the epic's `tasks.md` changed (planned with `--dry-run`); always `false` for a standalone task |
+
 ### next
 
 `wsg next [<epic>]`: the queue of an epic, read from the same entry `wsg list` gives, so the two never
@@ -519,7 +537,7 @@ and a source of the target epic with a branch template the task has not attached
 Stays: the text of `AGENTS.md`, `CLAUDE.md` and `notes.md` outside generated blocks and workspace-kind declarations, `.claude-memory`,
 `.learnings`, `.claude/settings.json` (never read by the render nor written; when it lacks the epic's link directories or does not read, a warning: `wsg refresh` adds them),
 the rules, the link and reference sources with their symlinks, every other file. Rewritten: `.claude/ws-kind`
-and the state (`kind` `epic`, version 3; `status`, `closed`, `noCode`, `spec`, `moved`, `ticket` dropped),
+and the state (`kind` `epic`, version 3; `status`, `closed`, `noCode`, `spec`, `moved`, `ticket`, `started` dropped),
 the README kind line when it is wsg's text as written, the workspace kind in the `AGENTS.md` introduction, a read-only rule
 of a task without code when it is wsg's text (it becomes the epic's link rule; an edited one is a warning),
 and the generated blocks rendered for an epic. Made where nothing is (`wx`; a file there is kept, with a
