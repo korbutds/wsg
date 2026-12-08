@@ -952,6 +952,10 @@ function make(slug, sources = [], extra = [], env = {}) {
     });
     assert.strictEqual(wsg(['move', 'tail', '--epic', 'queue-a']).code, 0);
     queued(path.join(wsRoot, 'queue-a', 'tail'));
+    const sourceMd = path.join(wsRoot, 'queue-a', 'tasks.md');
+    const targetMd = path.join(wsRoot, 'queue-b', 'tasks.md');
+    assert.strictEqual(wsg(['refresh', '--ws', 'queue-a']).code, 0);
+    const dry = json(['move', 'queue-a/tail', '--epic', 'queue-b', '--dry-run']);
     const into = wsg(['move', 'queue-a/tail', '--epic', 'queue-b']);
     const moved = readState(path.join(wsRoot, 'queue-b', 'tail'));
     const listed = json(['list']).doc.result.workspaces.find((w) => w.slug === 'queue-b').tasks.find((x) => x.slug === 'tail');
@@ -965,6 +969,12 @@ function make(slug, sources = [], extra = [], env = {}) {
       assert.strictEqual(listed.queue, 'waiting');
       assert.deepStrictEqual(listed.waitingFor, ['lead']);
       assert.match(listed.problems.join('\n'), /waits for lead, which is no task of its epic/);
+    });
+    it('the virtual move predicts both queue renders and the real move updates them', () => {
+      assert.strictEqual(dry.code, 0, dry.all);
+      assert.deepStrictEqual(dry.doc.result.tasksMdUpdated, { from: true, to: true });
+      assert.match(fs.readFileSync(sourceMd, 'utf8'), /<!-- wsg:queue -->\nNo waves or blocks set\./);
+      assert.match(fs.readFileSync(targetMd, 'utf8'), /- Wave 3: `tail\/` \(waits for `lead\/`: the API first\)/);
     });
   }
 

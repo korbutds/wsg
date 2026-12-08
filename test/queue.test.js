@@ -209,10 +209,11 @@ const epicWith = (slug, tasks) => {
       assert.strictEqual(dry.doc.dryRun, true);
       assert.deepStrictEqual(dry.doc.result, {
         workspace: pay, task: 'pay', epic: 'shop', wave: 8, previous: null, changed: true,
-        title: 'pay', previousTitle: 'pay', files: [], tasksMdUpdated: false,
+        title: 'pay', previousTitle: 'pay', files: [], tasksMdUpdated: true,
       });
       assert.strictEqual(readState(pay).wave, undefined);
       assert.ok(noLock(pay) && noLock(ep));
+      assert.strictEqual(tasksMd(), md);
     });
     const plainDry = wsg(['wave', 'shop/pay', '8', '--dry-run']);
     it('--dry-run: the plan as JSON with errors and warnings', () => {
@@ -222,12 +223,12 @@ const epicWith = (slug, tasks) => {
       assert.deepStrictEqual(doc.errors, []);
     });
     const set = wsg(['wave', 'shop/pay', '8']);
-    it('sets it: the state, no lock left, tasks.md as it was', () => {
+    it('sets it: the state and tasks.md updated, no lock left', () => {
       assert.strictEqual(set.code, 0, set.all);
       assert.match(set.out, /pay: wave none -> 8/);
       assert.strictEqual(readState(pay).wave, 8);
       assert.ok(noLock(pay) && noLock(ep));
-      assert.strictEqual(tasksMd(), md);
+      assert.match(tasksMd(), /<!-- \/wsg:tasks -->\n<!-- wsg:queue -->[\s\S]*- Wave 8: `pay\/` \(next\)/);
     });
     it('takes no --ws: invalid input', () => assert.strictEqual(wsg(['wave', 'shop/pay', '--ws', 'shop']).code, 2));
     const back = json(['wave', 'shop/pay']);
@@ -634,6 +635,148 @@ const epicWith = (slug, tasks) => {
     assert.deepStrictEqual(d.doc.error, r.doc.error);
     assert.deepStrictEqual(d.doc.result, r.doc.result);
   });
+
+  console.log('\ntasks.md queue rendering');
+  {
+    const epic = epicWith('render-queue', ['api', 'billing', 'cli']);
+    const md = path.join(epic, 'tasks.md');
+    const read = () => fs.readFileSync(md, 'utf8');
+    const put = (text) => fs.writeFileSync(md, text);
+    const refresh = (env) => json(['refresh'], { cwd: epic, env });
+    const G = require(path.join(ROOT, 'lib', 'generate.js'));
+    const open = '<!-- wsg:queue -->';
+    const close = '<!-- /wsg:queue -->';
+    const queue = () => G.blockLines(read(), 'queue').join('\n');
+    const sample = `\n\`\`\`md\n${open}\nExample marker\n${close}\n\`\`\`\n`;
+    put(read().replace('## Other tasks', `${sample}\n## Other tasks`).concat('\n- ACME-1 one\n- ACME-2 two\n'));
+    it('an epic without waves or blocks has no generated queue', () => {
+      const before = read();
+      const r = refresh();
+      assert.strictEqual(r.code, 0, r.all);
+      assert.strictEqual(G.blockLines(read(), 'queue'), null);
+      assert.strictEqual(read(), before);
+    });
+    it('first render after the tasks marker; tracker reorder still parses', () => {
+      const r = json(['wave', 'render-queue/cli', '1']);
+      assert.strictEqual(r.code, 0, r.all);
+      assert.ok(read().includes(`<!-- /wsg:tasks -->\n${open}`));
+      assert.ok(read().includes(sample));
+      const reordered = json(['reorder', 'ACME-2', '--to', '1'], { cwd: epic });
+      assert.strictEqual(reordered.code, 0, reordered.all);
+      assert.ok(read().includes('- ACME-2 two\n- ACME-1 one\n'));
+    });
+    it('restores missing markers before a tracker section even without a title', () => {
+      const before = read();
+      const tracker = '## other tasks (synced 2026-12-08 via tracker)\r\n\r\n- ACME-1 one\r\n- ACME-2 two\r\n';
+      try {
+        put(tracker);
+        const r = refresh();
+        assert.strictEqual(r.code, 0, r.all);
+        assert.match(read(), /^<!-- wsg:tasks -->[\s\S]*<!-- \/wsg:tasks -->\n<!-- wsg:queue -->/);
+        assert.ok(read().endsWith(`${close}\n\n${tracker}`));
+        const reordered = json(['reorder', 'ACME-2', '--to', '1'], { cwd: epic });
+        assert.strictEqual(reordered.code, 0, reordered.all);
+        assert.ok(read().endsWith('- ACME-2 two\r\n- ACME-1 one\r\n'));
+        const hidden = json(['hide', 'ACME-1'], { cwd: epic });
+        assert.strictEqual(hidden.code, 0, hidden.all);
+        assert.match(read(), /<!-- hidden: ACME-1 -->/);
+      } finally {
+        put(before);
+      }
+    });
+    it('a tasks pair under the tracker heading refuses a first queue render before changing state', () => {
+      const before = read();
+      const cli = path.join(epic, 'cli');
+      const state = raw(cli);
+      const custom = '## Other tasks\n\n- ACME-1 one\n\n<!-- wsg:tasks -->\n- `cli/`\n<!-- /wsg:tasks -->\n';
+      try {
+        put(custom);
+        const r = json(['wave', 'render-queue/cli', '2']);
+        assert.strictEqual(r.code, 2, r.all);
+        assert.match(r.doc.error.message, /markers overlap "## Other tasks"/);
+        assert.strictEqual(read(), custom);
+        assert.strictEqual(raw(cli), state);
+      } finally {
+        put(before);
+      }
+    });
+    it('moves with the owner markers, keeps their notes, and refresh is language independent', () => {
+      const before = '## Порядок\n\n<!-- Wave notes -->\n';
+      const after = '\nРефакторинг: шаг S3 идет первым.\n\n';
+      const block = `${open}\n${queue()}\n${close}`;
+      put(read().replace(`${block}\n`, '').replace('## Status', `${before}${block}${after}## Status`));
+      const reason = 'Needs ``` and <tags>.';
+      const r = json(['block', 'render-queue/cli', '--waits', 'api', '--reason', reason]);
+      assert.strictEqual(r.code, 0, r.all);
+      assert.ok(queue().includes('`cli/` (waits for `api/`: Needs \\`\\`\\` and \\<tags\\>.)'));
+      assert.ok(read().includes(`${before}${open}\n${queue()}\n${close}${after}`));
+      const once = read();
+      for (const lang of ['en', 'ru']) {
+        const again = refresh({ WSG_LANG: lang });
+        assert.strictEqual(again.code, 0, again.all);
+        assert.strictEqual(read(), once);
+      }
+    });
+    it('reorder and close update ranks and waits, with the waiting record kept', () => {
+      assert.strictEqual(wsg(['wave', 'render-queue/billing', '1']).code, 0);
+      assert.strictEqual(wsg(['reorder', 'cli', '--to', '1'], { cwd: epic }).code, 0);
+      assert.match(queue(), /- Wave 1: `cli\/` .*?, `billing\/` \(next\)/);
+      const cli = path.join(epic, 'cli');
+      const waitingState = raw(cli);
+      const r = json(['close', 'render-queue/api']);
+      assert.strictEqual(r.code, 0, r.all);
+      assert.match(queue(), /- Wave 1: `cli\/` \(next\), `billing\/` \(next\)/);
+      assert.strictEqual(raw(cli), waitingState);
+      assert.ok(!queue().includes('`api/`'));
+    });
+    it('archive hides a task, including its wave and block again after unarchive', () => {
+      const cli = path.join(epic, 'cli');
+      const before = readState(cli);
+      const archived = json(['archive', 'render-queue/cli']);
+      assert.strictEqual(archived.code, 0, archived.all);
+      assert.ok(!queue().includes('`cli/`'));
+      assert.deepStrictEqual([readState(cli).wave, readState(cli).blocked], [before.wave, before.blocked]);
+      const restored = json(['unarchive', 'render-queue/cli']);
+      assert.strictEqual(restored.code, 0, restored.all);
+      assert.match(queue(), /`cli\/` \(next\)/);
+      assert.deepStrictEqual([readState(cli).wave, readState(cli).blocked], [before.wave, before.blocked]);
+    });
+    it('malformed marker pairs or a symlink are refused before writing state', () => {
+      const before = read();
+      const contents = queue();
+      const cli = path.join(epic, 'cli');
+      const state = raw(cli);
+      function refused(message) {
+        const r = json(['wave', 'render-queue/cli', '2']);
+        assert.strictEqual(r.code, 2, r.all);
+        assert.match(r.doc.error.message, message);
+        assert.strictEqual(raw(cli), state);
+      }
+      try {
+        const overlap = before.replace('<!-- /wsg:tasks -->', `${open}\n${close}\n<!-- /wsg:tasks -->`);
+        put(overlap);
+        refused(/markers overlap/);
+        assert.strictEqual(read(), overlap);
+        const half = before.replace(`\n${contents}\n${close}`, '');
+        put(half);
+        refused(/block has 1 opening and 0 closing markers/);
+        assert.strictEqual(read(), half);
+        const outside = path.join(tmp, 'outside-tasks.md');
+        fs.renameSync(md, outside);
+        fs.symlinkSync(outside, md);
+        refused(/is not a regular file/);
+        assert.strictEqual(fs.readFileSync(outside, 'utf8'), half);
+      } finally {
+        if (fs.lstatSync(md).isSymbolicLink()) fs.unlinkSync(md);
+        put(before);
+      }
+    });
+    it('the queue markers remain after all queue fields are removed', () => {
+      for (const s of ['billing', 'cli']) assert.strictEqual(json(['wave', `render-queue/${s}`, 'none']).code, 0);
+      assert.strictEqual(json(['unblock', 'render-queue/cli']).code, 0);
+      assert.strictEqual(queue(), 'No waves or blocks set.');
+    });
+  }
 
   finished = true;
   console.log(failed === 0 ? `\n${passed} checks passed, 0 blocks skipped\n` : `\nfailed: ${failed}, ${passed} passed, 0 blocks skipped\n`);
