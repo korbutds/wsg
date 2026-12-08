@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.9.12](https://github.com/korbutds/wsg/compare/v0.9.11...v0.9.12) (2026-12-08)
+
+
+### Features
+
+* configure models by task stage ([#26](https://github.com/korbutds/wsg/issues/26)) ([165c985](https://github.com/korbutds/wsg/commit/165c985eab600bf7c316f09e3b9ac80c867a9c96))
+
 ## [0.9.11](https://github.com/korbutds/wsg/compare/v0.9.10...v0.9.11) (2026-12-07)
 
 
