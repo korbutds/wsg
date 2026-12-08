@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.9.13](https://github.com/korbutds/wsg/compare/v0.9.12...v0.9.13) (2026-12-08)
+
+
+### Features
+
+* **queue:** add task waves, dependencies and next-task selection ([#28](https://github.com/korbutds/wsg/issues/28)) ([80c5ef3](https://github.com/korbutds/wsg/commit/80c5ef3574800e9bf4c398dd8cfabb2994009b96))
+
 ## [0.9.12](https://github.com/korbutds/wsg/compare/v0.9.11...v0.9.12) (2026-12-08)
 
 
