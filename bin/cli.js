@@ -1967,6 +1967,25 @@ function readFrom(from, max, tooLarge, over) {
 // touched, writes the epic under its lock in one transaction, then refreshes every task of the epic,
 // each under its own lock (generate.refreshEpicTasks): a task that can't be refreshed is reported in
 // the result, never a rollback of the epic's change. Epics only in this version.
+async function cmdStage(args) {
+  const [verb, ...options] = args;
+  const name = `stage ${verb}`;
+  if (!hasOwn(FLAGS, name)) invalid(t('cli.unknownCommand', { cmd: name }));
+  const { flags, pos } = parse(options, FLAGS[name], 1);
+  const workspace = pos.length || flags['--scope'] !== 'global' ? targetWs(pos[0]) : null;
+  if (workspace?.legacy) invalid(t('cli.legacyWorkspace', { ws: workspace.ws }));
+  try {
+    const result = await lib('stages').run(verb, workspace?.ws, cfg, flags);
+    if (J.active()) return J.succeed(result);
+    process.stdout.write(JSON.stringify(result, null, 2) + '\n');
+    return 0;
+  } catch (e) {
+    if (e.busy) die(e.message, INVALID, 'busy');
+    if (e.invalid) invalid(e.message);
+    throw e;
+  }
+}
+
 async function cmdContext(args) {
   const verb = args[0];
   const name = `context ${verb}`;
@@ -2327,6 +2346,7 @@ const COMMANDS = {
   close: cmdClose,
   describe: cmdDescribe,
   context: cmdContext,
+  stage: cmdStage,
   mcp: cmdMcp,
   studio: cmdStudio,
   archive: cmdArchive,
