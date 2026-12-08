@@ -954,11 +954,17 @@ function make(slug, sources = [], extra = [], env = {}) {
     queued(path.join(wsRoot, 'queue-a', 'tail'));
     const into = wsg(['move', 'queue-a/tail', '--epic', 'queue-b']);
     const moved = readState(path.join(wsRoot, 'queue-b', 'tail'));
+    const listed = json(['list']).doc.result.workspaces.find((w) => w.slug === 'queue-b').tasks.find((x) => x.slug === 'tail');
     it('into another epic: wave and blocked kept, the state reads', () => {
       assert.strictEqual(into.code, 0, into.all);
       assert.strictEqual(W.stateProblem(moved), '');
       assert.strictEqual(moved.wave, 3);
       assert.deepStrictEqual(moved.blocked.waits, ['lead']);
+    });
+    it('into another epic: a wait for a task of the old one is reported, and still waits', () => {
+      assert.strictEqual(listed.queue, 'waiting');
+      assert.deepStrictEqual(listed.waitingFor, ['lead']);
+      assert.match(listed.problems.join('\n'), /waits for lead, which is no task of its epic/);
     });
   }
 

@@ -166,6 +166,10 @@ and tasks in `WS_ROOT` — each epic's tasks in its `tasks`. Each entry:
 | `forEpicPending` | for a task of an epic: `true` while `## For the epic` in its `notes.md` has entries (lines outside HTML comments), i.e. not merged into the epic yet; `null` for anything else |
 | `created` | the UTC date the workspace was made, from the state |
 | `epic` | the epic its state names, or `null` |
+| `wave` | a task's wave in its epic's queue (`wsg wave`), 1..9999; `null` without one and for anything but a task of an epic |
+| `blocked` | a task's blocked record (`wsg block`): `{date, reason, waits}` — the date it was set, why (`null` when not given), the slugs of the tasks of its epic it waits for (`[]` when none); `null` when not blocked |
+| `waitingFor` | for a task in its epic's queue: the slugs of `blocked.waits` it still waits for — not done (a task archived when it was done counts as done), or no task of the epic (`problems` says so); `[]` for anything else |
+| `queue` | for a task in its epic's queue (open and not archived; the epic's `tasks`): `blocked` — a record without waits, lifted only by `wsg unblock`; `waiting` — `waitingFor` is not empty; `started`; `ready`; `next` — the ready ones of the lowest wave that has one, a task without a wave after every wave. `null` for a task in review, done or archived, one whose state does not read, and anything not in an epic's `tasks` |
 | `moved` | a task `wsg move` moved: `[{from, to, at}]`, its directory before and after each move, as on disk, and the date, oldest first; else `[]` |
 | `legacy` | `true` for a wsg 0.1 workspace (no `.claude/wsg.json`) |
 | `problems` | text: why the state does not read, a status this wsg doesn't know, a source entry that is no source, a task in the wrong place |
@@ -398,6 +402,21 @@ unknown flag. The same reason and waits, or `unblock` of a task that is not bloc
 | `blocked`, `previous` | the record after and before, as `blocked` in list, or `null` |
 | `changed` | `false` when nothing was to change (nothing written) |
 | `tasksMdUpdated` | whether the epic's `tasks.md` changed (planned, in a dry run) |
+
+### next
+
+`wsg next [<epic>]`: the queue of an epic, read from the same entry `wsg list` gives, so the two never
+disagree. The epic named, by `<epic>` or `--ws` (both: `invalid_input`), else the one you are in or the
+epic of the task you are in; anything else is `invalid_input`. Nothing ready is still exit 0, `next` `[]`.
+
+`{workspace, epic, wave, next, ready, started, waiting, blocked}`
+
+| Key | Value |
+|---|---|
+| `workspace` | the epic |
+| `epic` | its slug |
+| `wave` | the wave of the `next` tasks; `null` when none is ready or they have no wave |
+| `next`, `ready`, `started`, `waiting`, `blocked` | the tasks with that `queue` (as in list) in the epic's order; `ready` holds the `next` ones too. A task: `{slug, path, title, description, ticket, wave, queue, blocked, waitingFor}`, each as in list |
 
 ### hide
 

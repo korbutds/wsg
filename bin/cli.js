@@ -1223,6 +1223,45 @@ async function queueCommand(what, given, flags, input) {
   return 0;
 }
 
+// `wsg next [<epic>]`: the queue of an epic (lib/queue.js nextOf) — what is next, what is ready, what
+// waits and for what. Only reads, as wsg list does, from the same entry. The epic named, by <epic> or
+// --ws, else the one you are in, or the epic of the task you are in.
+function cmdNext(args) {
+  const { flags, pos } = parse(args, FLAGS.next, 1);
+  if (pos[0] !== undefined && flags['--ws'] !== undefined) invalid(t('next.twoEpics'));
+  const explicit = pos[0] !== undefined || flags['--ws'] !== undefined;
+  const found = targetWs(pos[0] !== undefined ? pos[0] : flags['--ws']);
+  if (!found) invalid(t('cli.notInWorkspace'));
+  if (found.legacy) invalid(t('cli.legacyWorkspace', { ws: found.ws }));
+  const W = lib('workspace');
+  const read = (dir) => {
+    try {
+      return W.readState(dir);
+    } catch (e) {
+      return invalid(e.message);
+    }
+  };
+  // Keep the paths wsg list gives. A workspace symlink names its target, not a list entry.
+  let ws = path.resolve(found.ws);
+  if (fs.lstatSync(ws).isSymbolicLink()) ws = fs.realpathSync(ws);
+  const st = read(ws);
+  if (!explicit && st.kind === 'task' && st.epic) {
+    try {
+      ({ epicWs: ws } = lib('queue').epicForTask(fs.realpathSync(ws), st));
+    } catch (e) {
+      invalid(e.message);
+    }
+  } else if (st.kind !== 'epic') invalid(t('next.epicOnly', { ws, kind: st.kind }));
+  const r = lib('queue').nextOf(lib('list').entry(ws));
+  if (J.active()) return J.succeed(r);
+  const named = (x) => (x.title && x.title !== x.slug ? `${x.slug} — ${x.title}` : x.slug);
+  const out = r.next.length ? r.next.map(named) : [t('next.none', { epic: r.epic })];
+  for (const x of r.waiting) out.push(t('next.waiting', { task: x.slug, list: x.waitingFor.join(', ') }));
+  for (const x of r.blocked) out.push(t('next.blocked', { task: x.slug, reason: x.blocked.reason || '-' }));
+  process.stdout.write(`${out.join('\n')}\n`);
+  return 0;
+}
+
 // `wsg describe <task>` prints a task's description for the owner (lib/describe.js); with --text,
 // --from or --clear it sets or removes it. The task is named and resolved as wsg status resolves it:
 // a slug, <epic>/<task> or a path, as it is on disk. An epic has none, a 0.1 workspace is refused,
@@ -2474,6 +2513,7 @@ const COMMANDS = {
   team: cmdTeam,
   check: cmdCheck,
   list: cmdList,
+  next: cmdNext,
   status: cmdStatus,
   close: cmdClose,
   describe: cmdDescribe,

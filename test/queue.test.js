@@ -463,6 +463,178 @@ const epicWith = (slug, tasks) => {
     assert.strictEqual(wsg(['status', 'shop/auth', 'open']).code, 0);
   }
 
+  console.log('wsg list and wsg next');
+  {
+    const ep = epicWith('acme', ['api', 'billing', 'cli', 'docs', 'export', 'feed', 'gate']);
+    const t = (s) => path.join(ep, s);
+    // api, billing: wave 1; cli waits for api; docs is blocked by hand; export is in review; feed is
+    // done; gate has no wave.
+    for (const [s, n] of [['api', '1'], ['billing', '1'], ['cli', '1'], ['docs', '1'], ['export', '1'], ['feed', '1']]) assert.strictEqual(wsg(['wave', `acme/${s}`, n]).code, 0);
+    assert.strictEqual(wsg(['block', 'acme/cli', '--waits', 'api', '--reason', 'the API first']).code, 0);
+    assert.strictEqual(wsg(['block', 'acme/docs', '--reason', 'waits for a decision']).code, 0);
+    assert.strictEqual(wsg(['status', 'acme/export', 'review']).code, 0);
+    assert.strictEqual(wsg(['close', 'acme/feed']).code, 0);
+    const list = json(['list']);
+    const epic = list.doc.result.workspaces.find((w) => w.slug === 'acme');
+    const of = (s) => epic.tasks.find((x) => x.slug === s);
+    it('list --json: queue fields on every task of the epic', () => {
+      assert.deepStrictEqual(epic.tasks.map((x) => [x.slug, x.queue]),
+        [['api', 'next'], ['billing', 'next'], ['cli', 'waiting'], ['docs', 'blocked'], ['export', null], ['feed', null], ['gate', 'ready']]);
+      assert.deepStrictEqual(of('cli').waitingFor, ['api']);
+      assert.deepStrictEqual(of('cli').blocked.waits, ['api']);
+      assert.deepStrictEqual(of('docs').blocked, { date: of('docs').blocked.date, reason: 'waits for a decision', waits: [] });
+      assert.strictEqual(of('gate').wave, null);
+      assert.strictEqual(of('api').wave, 1);
+      assert.strictEqual(epic.wave, null);
+      assert.strictEqual(epic.queue, null);
+      assert.deepStrictEqual(epic.waitingFor, []);
+    });
+    const solo = list.doc.result.workspaces.find((w) => w.slug === 'solo');
+    it('list --json: a standalone task has null and []', () => {
+      assert.deepStrictEqual([solo.wave, solo.blocked, solo.queue, solo.waitingFor], [null, null, null, []]);
+    });
+    const plain = wsg(['list']);
+    it('list: [wave N], [waits ...], [blocked], (next)', () => {
+      assert.match(plain.out, /^ {2}api \[wave 1\] \(next\)$/m);
+      assert.match(plain.out, /^ {2}cli \[wave 1\] \[waits api\]$/m);
+      assert.match(plain.out, /^ {2}docs \[wave 1\] \[blocked\]$/m);
+      assert.match(plain.out, /^ {2}gate$/m);
+    });
+    epicWith('plain', ['one', 'two']);
+    it('list: no (next) in an epic that keeps no queue', () => assert.match(wsg(['list']).out, /^plain \(epic\)\n {2}one\n {2}two\n/m));
+    const next = json(['next', 'acme']);
+    it('next --json: next, ready, waiting, blocked', () => {
+      assert.strictEqual(next.code, 0, next.all);
+      const r = next.doc.result;
+      assert.deepStrictEqual(Object.keys(r), ['workspace', 'epic', 'wave', 'next', 'ready', 'started', 'waiting', 'blocked']);
+      assert.deepStrictEqual([r.workspace, r.epic, r.wave], [ep, 'acme', 1]);
+      const slugs = (xs) => xs.map((x) => x.slug);
+      assert.deepStrictEqual([slugs(r.next), slugs(r.ready), slugs(r.started), slugs(r.waiting), slugs(r.blocked)],
+        [['api', 'billing'], ['api', 'billing', 'gate'], [], ['cli'], ['docs']]);
+      assert.deepStrictEqual(Object.keys(r.next[0]), ['slug', 'path', 'title', 'description', 'ticket', 'wave', 'queue', 'blocked', 'waitingFor']);
+      assert.strictEqual(r.next[0].path, t('api'));
+    });
+    it('next agrees with list', () => {
+      for (const x of next.doc.result.ready) assert.strictEqual(x.queue, of(x.slug).queue);
+    });
+    it('next via an epic symlink returns the same epic and task paths as list', () => {
+      const alias = path.join(wsRoot, 'acme-alias');
+      fs.symlinkSync(ep, alias, 'dir');
+      for (const args of [['next', 'acme-alias'], ['next', '--ws', alias]]) {
+        const r = json(args);
+        assert.strictEqual(r.code, 0, r.all);
+        assert.deepStrictEqual(r.doc.result, next.doc.result);
+      }
+    });
+    const plainNext = wsg(['next', 'acme']);
+    it('next: a line per next task, then what waits', () => {
+      assert.strictEqual(plainNext.code, 0, plainNext.all);
+      assert.strictEqual(plainNext.out, 'api\nbilling\n  cli waits for api\n  docs is blocked: waits for a decision\n');
+    });
+    it('next from inside a task, from the epic, with --ws', () => {
+      assert.deepStrictEqual(json(['next'], { cwd: t('cli') }).doc.result.next.map((x) => x.slug), ['api', 'billing']);
+      assert.strictEqual(json(['next'], { cwd: ep }).doc.result.epic, 'acme');
+      assert.strictEqual(json(['next', '--ws', 'acme']).doc.result.epic, 'acme');
+    });
+    it('next with <epic> and --ws: invalid input', () => assert.strictEqual(json(['next', 'acme', '--ws', 'acme']).code, 2));
+    it('next with an explicit task, by path or --ws: invalid input', () => {
+      for (const args of [['next', t('cli')], ['next', '--ws', 'acme/cli']]) {
+        const r = json(args);
+        assert.strictEqual(r.code, 2, r.all);
+        assert.strictEqual(r.doc.error.code, 'invalid_input');
+      }
+    });
+    it('next of a standalone task: invalid input', () => {
+      const r = json(['next', 'solo']);
+      assert.strictEqual(r.code, 2, r.all);
+      assert.match(r.doc.error.message, /name an epic to read its queue/);
+    });
+    it('next outside a workspace: invalid input', () => assert.strictEqual(json(['next'], { cwd: tmp }).code, 2));
+    // Closing the waited task makes the waiting one ready; the wave of next stays the lowest.
+    assert.strictEqual(wsg(['close', 'acme/api']).code, 0);
+    const after = json(['next', 'acme']).doc.result;
+    it('closing a waited task moves the waiting one to next', () => {
+      assert.deepStrictEqual(after.next.map((x) => x.slug), ['billing', 'cli']);
+      assert.deepStrictEqual(after.waiting, []);
+    });
+    // Nothing ready: exit 0, next [].
+    for (const s of ['billing', 'cli', 'gate']) assert.strictEqual(wsg(['close', `acme/${s}`]).code, 0);
+    const none = json(['next', 'acme']);
+    const nonePlain = wsg(['next', 'acme']);
+    it('nothing ready: exit 0, next [], wave null', () => {
+      assert.strictEqual(none.code, 0, none.all);
+      assert.deepStrictEqual([none.doc.result.next, none.doc.result.wave], [[], null]);
+      assert.match(nonePlain.out, /^Nothing is ready in acme\n/);
+    });
+    // A wait for a task no longer in the epic: still waits, and list says so.
+    const { closed: _closed, ...gw } = readState(t('gate'));
+    writeState(t('gate'), { ...gw, status: 'open', blocked: { date: '2026-12-08', waits: ['gone'] } });
+    const dangling = json(['list']).doc.result.workspaces.find((w) => w.slug === 'acme').tasks.find((x) => x.slug === 'gate');
+    it('a wait for no task of the epic: waiting, and a problem', () => {
+      assert.strictEqual(dangling.queue, 'waiting');
+      assert.deepStrictEqual(dangling.waitingFor, ['gone']);
+      assert.match(dangling.problems.join('\n'), /waits for gone, which is no task of its epic/);
+    });
+    // An unreadable task: listed with null and [], waited for, never finished.
+    fs.writeFileSync(stateFile(t('docs')), '{ broken');
+    const broken = json(['list']).doc.result.workspaces.find((w) => w.slug === 'acme').tasks.find((x) => x.slug === 'docs');
+    it('an unreadable task: null queue and wave, [] waitingFor', () => {
+      assert.deepStrictEqual([broken.queue, broken.wave, broken.blocked, broken.waitingFor], [null, null, null, []]);
+    });
+  }
+
+  it('nested standalone and foreign tasks cannot be next, complete waits or be used in a new wait', () => {
+    const ep = epicWith('local', ['actual', 'dependent', 'foreign', 'standalone']);
+    const at = (slug) => path.join(ep, slug);
+    const { epic: _epic, ...standalone } = readState(at('standalone'));
+    writeState(at('standalone'), standalone);
+    const foreign = { ...readState(at('foreign')), epic: { slug: 'other' }, wave: 1 };
+    writeState(at('foreign'), foreign);
+    assert.strictEqual(json(['next', 'local']).doc.result.next.map((x) => x.slug).join(), 'actual,dependent');
+    for (const slug of ['foreign', 'standalone']) {
+      const args = ['block', 'local/dependent', '--waits', slug];
+      const r = json(args);
+      const d = json([...args, '--dry-run']);
+      assert.strictEqual(r.code, 2, r.all);
+      assert.strictEqual(d.code, 2, d.all);
+      assert.match(r.doc.error.message, /is no task of the epic local/);
+      assert.deepStrictEqual(d.doc.error, r.doc.error);
+      assert.deepStrictEqual(d.doc.result, r.doc.result);
+    }
+    for (const args of [['wave', 'local/foreign', '1'], ['wave', 'local/foreign', '2']]) {
+      const r = json(args);
+      const d = json([...args, '--dry-run']);
+      assert.strictEqual(r.code, 2, r.all);
+      assert.strictEqual(d.code, 2, d.all);
+      assert.deepStrictEqual(d.doc.error, r.doc.error);
+      assert.deepStrictEqual(d.doc.result, r.doc.result);
+    }
+    assert.strictEqual(json(['next'], { cwd: at('foreign') }).code, 2);
+    for (const state of [standalone, foreign]) writeState(at(state.slug), { ...state, status: 'done' });
+    writeState(at('dependent'), { ...readState(at('dependent')), blocked: { date: '2026-12-08', waits: ['foreign', 'standalone'] } });
+    const waiting = json(['next', 'local']).doc.result.waiting;
+    assert.strictEqual(waiting.length, 1);
+    assert.deepStrictEqual(waiting[0].waitingFor, ['foreign', 'standalone']);
+  });
+  it('queue writes resolve the real task parent and refuse a parent without epic state', () => {
+    const ep = path.join(wsRoot, 'local');
+    const task = path.join(ep, 'actual');
+    const alias = path.join(tmp, 'actual-link');
+    fs.symlinkSync(task, alias, 'dir');
+    assert.strictEqual(json(['wave', alias, '2']).code, 0);
+    assert.strictEqual(readState(task).wave, 2);
+    const orphan = path.join(tmp, 'orphan');
+    fs.cpSync(task, orphan, { recursive: true });
+    const args = ['wave', orphan, '2'];
+    const r = json(args);
+    const d = json([...args, '--dry-run']);
+    assert.strictEqual(r.code, 2, r.all);
+    assert.strictEqual(d.code, 2, d.all);
+    assert.match(r.doc.error.message, /is not an epic/);
+    assert.deepStrictEqual(d.doc.error, r.doc.error);
+    assert.deepStrictEqual(d.doc.result, r.doc.result);
+  });
+
   finished = true;
   console.log(failed === 0 ? `\n${passed} checks passed, 0 blocks skipped\n` : `\nfailed: ${failed}, ${passed} passed, 0 blocks skipped\n`);
   fs.rmSync(tmp, { recursive: true, force: true });
