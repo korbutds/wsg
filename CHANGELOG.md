@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.9.14](https://github.com/korbutds/wsg/compare/v0.9.13...v0.9.14) (2026-12-10)
+
+
+### Features
+
+* **title:** add wsg title command ([#30](https://github.com/korbutds/wsg/issues/30)) ([4002bb8](https://github.com/korbutds/wsg/commit/4002bb8a3d9d2b577bdc91615ce0ad27a0e5877b))
+
 ## [0.9.13](https://github.com/korbutds/wsg/compare/v0.9.12...v0.9.13) (2026-12-08)
 
 
