@@ -1299,6 +1299,75 @@ function cmdNext(args) {
   return 0;
 }
 
+// `wsg memory search <query...>`: a ranked search over an epic's notes and decisions (lib/memory.js).
+// The workspace as wsg next finds it: --ws, else the one you are in; a task of an epic searches its
+// whole epic, a task outside one its own directory. Only reads: no lock, no write. A word of the query
+// that starts with - goes after --, as parse reads it.
+function cmdMemory(args) {
+  const [verb, ...options] = args;
+  const name = `memory ${verb}`;
+  if (verb === undefined || !hasOwn(FLAGS, name)) invalid(t('cli.unknownCommand', { cmd: verb === undefined ? 'memory' : name }));
+  const { flags, pos } = parse(options, FLAGS[name], Infinity);
+  const query = pos.join(' ').trim();
+  if (!query) invalid(t('memory.noQuery'));
+  const M = lib('memory');
+  let limit = M.LIMIT.default;
+  if (flags['--limit'] !== undefined) {
+    const v = flags['--limit'];
+    if (!/^\d+$/.test(v) || Number(v) < M.LIMIT.min || Number(v) > M.LIMIT.max) invalid(t('memory.badLimit', { value: v, min: M.LIMIT.min, max: M.LIMIT.max }));
+    limit = Number(v);
+  }
+  const found = targetWs(flags['--ws']);
+  if (!found) invalid(t('cli.notInWorkspace'));
+  if (found.legacy) invalid(t('cli.legacyWorkspace', { ws: found.ws }));
+  const W = lib('workspace');
+  const read = (dir) => {
+    try {
+      return W.readState(dir);
+    } catch (e) {
+      return invalid(e.message);
+    }
+  };
+  let ws = fs.realpathSync(found.ws);
+  let st = read(ws);
+  if (st.kind === 'task' && st.epic) {
+    try {
+      ({ epicWs: ws, epic: st } = lib('queue').epicForTask(ws, st));
+    } catch (e) {
+      invalid(e.message);
+    }
+  }
+  const r = M.search(ws, query, { limit, state: st });
+  const ui = lib('ui');
+  for (const s of r.scanned.skipped) {
+    ui.warn(s.reason === 'too_large' ? t('memory.tooLarge', { path: s.path, max: '512 KB' }) : t('memory.unreadable', { path: s.path }));
+  }
+  if (J.active()) return J.succeed(r);
+  const here = fs.realpathSync(process.cwd());
+  const shown = (p) => path.relative(here, p) || '.';
+  const where = r.epic ? t('memory.whereEpic', { slug: r.epic.slug }) : t('memory.whereTask', { slug: st.slug || path.basename(ws) });
+  if (!r.results.length) {
+    process.stdout.write(`${t('memory.none', { where, n: r.scanned.chunks })}\n`);
+    return 0;
+  }
+  const out = [t('memory.found', { found: r.results.length, n: r.scanned.chunks, ms: r.tookMs, where })];
+  for (const x of r.results) {
+    const tags = [];
+    if (x.task) tags.push(x.task.archived ? t('memory.tagArchived') : t('memory.tagTask', { status: x.task.status || '?' }));
+    if (x.supersedes) tags.push(t('memory.tagSupersedes'));
+    if (x.superseded) tags.push(t('memory.tagSuperseded'));
+    const head = x.heading.length ? ` - ${x.heading[x.heading.length - 1]}` : '';
+    out.push(`${x.rank}. ${shown(x.path)}:${x.line}${head}${tags.length ? ` [${tags.join(', ')}]` : ''}`);
+    for (const l of x.excerpt.split('\n')) out.push(`   ${l}`);
+    if (x.replacedBy) out.push(`   ${t('memory.replacedBy', { ref: /^https?:/.test(x.replacedBy) ? x.replacedBy : shown(x.replacedBy) })}`);
+    if (x.mergedTo.length) out.push(`   ${t('memory.mergedTo', { list: x.mergedTo.map(shown).join(', ') })}`);
+    if (x.evidence.length) out.push(`   ${t('memory.evidence', { list: x.evidence.join(', ') })}`);
+    if (x.also.length) out.push(`   ${t('memory.also', { list: x.also.map((a) => `${shown(a.path)}:${a.line}`).join(', ') })}`);
+  }
+  process.stdout.write(`${out.join('\n')}\n`);
+  return 0;
+}
+
 // `wsg describe <task>` prints a task's description for the owner (lib/describe.js); with --text,
 // --from or --clear it sets or removes it. The task is named and resolved as wsg status resolves it:
 // a slug, <epic>/<task> or a path, as it is on disk. An epic has none, a 0.1 workspace is refused,
@@ -2562,6 +2631,7 @@ const COMMANDS = {
   context: cmdContext,
   stage: cmdStage,
   mcp: cmdMcp,
+  memory: cmdMemory,
   studio: cmdStudio,
   archive: cmdArchive,
   unarchive: cmdUnarchive,
