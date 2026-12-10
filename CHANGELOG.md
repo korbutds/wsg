@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.9.15](https://github.com/korbutds/wsg/compare/v0.9.14...v0.9.15) (2026-12-10)
+
+
+### Features
+
+* **memory:** search an epic's notes and decisions ([#32](https://github.com/korbutds/wsg/issues/32)) ([6cf63c1](https://github.com/korbutds/wsg/commit/6cf63c1a6a74c7b0a8826e13c179f705f5d6f664))
+
 ## [0.9.14](https://github.com/korbutds/wsg/compare/v0.9.13...v0.9.14) (2026-12-10)
 
 
