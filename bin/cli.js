@@ -1103,6 +1103,13 @@ async function cmdWave(args) {
   return queueCommand('wave', pos[0], flags, { value: pos[1], fromTitle });
 }
 
+// `wsg title <task> ["<title>"]`: print a task's title, or set it (lib/queue.js planTitle). A title
+// that starts with "-" goes after `--`.
+async function cmdTitle(args) {
+  const { flags, pos } = parse(args, FLAGS.title, 2);
+  return queueCommand('title', pos[0], flags, { value: pos[1] });
+}
+
 async function cmdBlock(args) {
   const { flags, pos } = parse(args, FLAGS.block, 1);
   if (pos[0] && flags['--reason'] === undefined && flags['--waits'] === undefined) invalid(t('queue.blockWhat'));
@@ -1119,7 +1126,7 @@ async function cmdStart(args) {
   return queueCommand('start', pos[0], flags, {});
 }
 
-// what: wave, block, unblock or start; given: the task as named; input: what the command was given.
+// what: wave, title, block, unblock or start; given: the task as named; input: what the command was given.
 async function queueCommand(what, given, flags, input) {
   if (!given) invalid(t(`queue.${what}Task`));
   const W = lib('workspace');
@@ -1138,14 +1145,16 @@ async function queueCommand(what, given, flags, input) {
     } catch (e) {
       return invalid(e.message);
     }
-    if (st.kind === 'epic') invalid(t(what === 'start' ? 'queue.startEpic' : 'queue.epic', { ws }));
+    if (st.kind === 'epic') invalid(t(what === 'start' ? 'queue.startEpic' : what === 'title' ? 'title.epic' : 'queue.epic', { ws }));
     return st;
   };
   let state = readState();
-  const setting = what !== 'wave' || input.value !== undefined || input.fromTitle;
+  const setting = what === 'wave' ? input.value !== undefined || input.fromTitle
+    : what === 'title' ? input.value !== undefined : true;
   const dryRun = !!flags['--dry-run'];
   const planFrom = () => {
     if (what === 'wave') return Q.planWave(ws, state, input.value, input.fromTitle);
+    if (what === 'title') return Q.planTitle(ws, state, input.value);
     if (what === 'block') return Q.planBlock(ws, state, input);
     if (what === 'unblock') return Q.planUnblock(ws, state);
     return Q.planStart(ws, state);
@@ -1165,7 +1174,16 @@ async function queueCommand(what, given, flags, input) {
   const json = J.active();
   const task = path.basename(ws);
   // The result --json gives, read, planned or done: every key always there, the paths absolute.
-  const result = (done = null) => ({
+  const result = (done = null) => (what === 'title' ? {
+    workspace: shownWs,
+    task,
+    epic: state.epic ? state.epic.slug : null,
+    title: plan.title,
+    previousTitle: plan.previousTitle,
+    changed: plan.changed,
+    files: plan.files,
+    tasksMdUpdated: done ? done.tasksMdUpdated : plan.tasksMdUpdated,
+  } : {
     workspace: shownWs,
     task,
     epic: state.epic ? state.epic.slug : null,
@@ -1185,8 +1203,9 @@ async function queueCommand(what, given, flags, input) {
   }
   if (!setting || (dryRun && json)) {
     if (json) return J.succeed(result(), { warnings: plan.warnings });
-    // The wave alone on stdout, for a script; a warning about it on stderr.
-    process.stdout.write(`${plan.wave === null ? 'none' : plan.wave}\n`);
+    // The wave or the title alone on stdout, for a script; a warning about it on stderr.
+    if (what === 'title') process.stdout.write(`${plan.title}\n`);
+    else process.stdout.write(`${plan.wave === null ? 'none' : plan.wave}\n`);
     for (const w of plan.warnings) process.stderr.write(`wsg: ${w}\n`);
     return 0;
   }
@@ -1204,6 +1223,7 @@ async function queueCommand(what, given, flags, input) {
     release();
     if (json) return J.succeed(result(), { warnings: plan.warnings });
     if (what === 'wave') ui.ok(t('queue.waveSame', { task, wave: plan.wave === null ? 'none' : plan.wave }));
+    else if (what === 'title') ui.ok(t('title.same', { task, title: plan.title }));
     else if (what === 'start') ui.ok(t('queue.startSame', { task, date: plan.started }));
     else ui.ok(t(what === 'block' ? 'queue.blockSame' : 'queue.unblockSame', { task }));
     return 0;
@@ -1227,6 +1247,9 @@ async function queueCommand(what, given, flags, input) {
     const shown = (n) => (n === null ? 'none' : n);
     ui.head(t('queue.waveSet', { task, previous: shown(plan.previous), wave: shown(plan.wave) }));
     if (input.fromTitle) ui.info(t('queue.titleSet', { title: plan.title }));
+  } else if (what === 'title') {
+    ui.head(t('title.set', { task, previous: plan.previousTitle ?? task, title: plan.title }));
+    if (plan.files.length) ui.info(t('title.files', { list: plan.files.join(', ') }));
   } else if (what === 'block') {
     ui.head(t('queue.blockSet', { task }));
     if (plan.blocked.reason) ui.info(t('queue.blockReason', { reason: plan.blocked.reason }));
@@ -2532,6 +2555,7 @@ const COMMANDS = {
   close: cmdClose,
   describe: cmdDescribe,
   wave: cmdWave,
+  title: cmdTitle,
   block: cmdBlock,
   unblock: cmdUnblock,
   start: cmdStart,

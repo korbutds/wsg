@@ -6,7 +6,7 @@ messages, a crash's stack). This file describes `schemaVersion` 1, as `lib/json.
 `bin/cli.js` produce it.
 
 Commands that take `--json`: `new`, `add`, `remove`, `refresh`, `check`, `list`, `status`, `close`,
-`describe`, `wave`, `block`, `unblock`, `start`, `next`, `archive`, `unarchive`, `reorder`,
+`describe`, `wave`, `title`, `block`, `unblock`, `start`, `next`, `archive`, `unarchive`, `reorder`,
 `hide`, `move`, `promote`, `upgrade`, `context add`, `context note`, `context remove`, `context list`, `mcp add`, `mcp remove`,
 `mcp disable`, `mcp enable`, `mcp list`, `studio install`, and `wsg --version --json`. Any other command given `--json` refuses it as an unknown flag, in the
 envelope (`invalid_input`). `--json` is read before anything else can refuse, so a flag error, a
@@ -387,6 +387,35 @@ The migration does not read or write the target of the link.
 | `changed` | whether the wave or the title changes |
 | `title`, `previousTitle` | the task's title after and before |
 | `files` | task-relative paths of headings rewritten (planned in a dry run); `[]` without `--from-title` |
+| `tasksMdUpdated` | whether the epic's `tasks.md` changed (planned, in a dry run) |
+
+### title
+
+`wsg title <task> ["<title>"]`: a task's title, kept in its `.claude/wsg.json`. Without a title it
+reads: without `--json` the title alone on stdout, the slug for a task that has none. The task is named
+and resolved as for `status`; a title that starts with `-` goes after `--`. A new title is trimmed, then
+written in one transaction under the epic's lock, then the task's (`busy` when another command holds
+one; a dry run and a read take none): the state, the first line of each task file that exactly matches
+the template heading with the old title (`AGENTS.md`, `CLAUDE.md`, `README.md`, `notes.md`,
+`checklist.md`, `spec.md`, `plan.md`, `.learnings/LEARNINGS.md`, `.learnings/ERRORS.md`; the rest of
+the file and its line endings as bytes), and the epic's `tasks.md`. A task without a title has its slug
+as the old one. A first line that differs and a symbolic link at `plan.md` are left as they are, with a
+warning; a missing file is skipped. A task without an epic is renamed without `tasks.md`; a done task
+can be renamed. Refused, `invalid_input` with `result` present, the same document with `--dry-run` and
+without: an empty title (after trimming), one of more than one line, a change of an archived task,
+a heading file other than `plan.md` that is a symbolic link or sits under one.
+Refused before the plan, `result` `null`: no task, an epic, an unknown flag. The title it has is a
+no-op, `changed` `false`, nothing written. A failed write rolls everything back (`step_failed`).
+
+`{workspace, task, epic, title, previousTitle, changed, files, tasksMdUpdated}`
+
+| Key | Value |
+|---|---|
+| `workspace`, `task`, `epic` | as in status; `epic` `null` for a task without one |
+| `title` | the title after (the one read when reading; the slug for a task without one) |
+| `previousTitle` | the title in the state before, `null` when it has none |
+| `changed` | whether the title changes |
+| `files` | task-relative paths of headings rewritten (planned in a dry run); `[]` when nothing changes |
 | `tasksMdUpdated` | whether the epic's `tasks.md` changed (planned, in a dry run) |
 
 ### block and unblock
