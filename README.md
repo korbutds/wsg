@@ -365,6 +365,37 @@ $WS_ROOT/shop/
 - **`ws`** lists each epic with its tasks under it; `ws <epic>/<task>` jumps into one, and so does
   the task's name alone or a prefix when it is unambiguous.
 
+### Searching an epic's memory
+
+`wsg memory search <query...>` finds what the epic already wrote down, before anyone asks again:
+`knowledge.md`, `decisions.md`, `tasks.md`, the hand-written part of `.claude/rules/*.md`, the
+owner's sections of `AGENTS.md`, and the notes, plans and `.learnings` of every task, archived ones
+included. Run from a task, it searches the whole epic. Each result is a short record with
+`file:line`, the task it is in, and the PR, commit or `file:line` it cites itself.
+
+```bash
+wsg memory search why does the checkout drop coupons
+wsg memory search coupon-sync-enabled --limit 10 --json
+wsg memory search -- --reset-to-base      # a word that starts with - goes after --
+```
+
+```
+Found 3 of 380 records in 35 ms (epic shop)
+1. ../knowledge.md:18 - Pitfalls
+   - The ACME shop checkout drops coupons while `coupon-sync-enabled` is on in `config/shop.toml` ...
+   evidence: a1b2c3d, PR #12
+   also: ../cart/notes.md:34
+2. notes.md:36 - 2026-11-30 hypothesis [task review, superseded]
+   - Hypothesis: the payment gateway trusts only listed coupon codes ...
+```
+
+The epic's knowledge, decisions and rules rank above task notes; a record that says it supersedes
+another ranks up, a superseded one down; the same line in another file is listed under `also`.
+Matching is by words and their stems (English and Russian), not by meaning. There is no index:
+every search reads the Markdown files again, so an edit shows at once. Repositories, links, the
+files wsg renders and files over 512 KB are not read. `--json`: see
+[docs/json-contract.md](docs/json-contract.md).
+
 ## What the setup dialogue asks
 
 Not only paths and branches, but also what the agent is useless without — each answer in its own

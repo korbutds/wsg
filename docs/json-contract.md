@@ -8,7 +8,7 @@ messages, a crash's stack). This file describes `schemaVersion` 1, as `lib/json.
 Commands that take `--json`: `new`, `add`, `remove`, `refresh`, `check`, `list`, `status`, `close`,
 `describe`, `wave`, `title`, `block`, `unblock`, `start`, `next`, `archive`, `unarchive`, `reorder`,
 `hide`, `move`, `promote`, `upgrade`, `context add`, `context note`, `context remove`, `context list`, `mcp add`, `mcp remove`,
-`mcp disable`, `mcp enable`, `mcp list`, `studio install`, and `wsg --version --json`. Any other command given `--json` refuses it as an unknown flag, in the
+`mcp disable`, `mcp enable`, `mcp list`, `memory search`, `studio install`, and `wsg --version --json`. Any other command given `--json` refuses it as an unknown flag, in the
 envelope (`invalid_input`). `--json` is read before anything else can refuse, so a flag error, a
 settings file that can't be read or an unknown command is an envelope too.
 
@@ -470,6 +470,63 @@ epic of the task you are in; anything else is `invalid_input`. Nothing ready is 
 | `epic` | its slug |
 | `wave` | the wave of the `next` tasks; `null` when none is ready or they have no wave |
 | `next`, `ready`, `started`, `waiting`, `blocked` | the tasks with that `queue` (as in list) in the epic's order; `ready` holds the `next` ones too. A task: `{slug, path, title, description, ticket, wave, queue, blocked, waitingFor}`, each as in list |
+
+### memory search
+
+`wsg memory search <query...>`: a ranked search over what an epic has written down, read from the
+Markdown files at every run (there is no index). The workspace is `--ws` or the one you are in; a task
+of an epic searches its whole epic, archived tasks included, a task outside an epic its own folder.
+Only reads. No query, a `--limit` outside 1-50, or no workspace is `invalid_input`. Nothing found is
+still exit 0, `results` `[]`. A file over 512 KB is skipped, listed in `scanned.skipped` and named in
+`warnings`.
+
+`{query, workspace, epic, scanned, tookMs, results}`
+
+| Key | Value |
+|---|---|
+| `query` | the words searched for, joined by spaces |
+| `workspace` | the directory searched: the epic, or the task outside an epic |
+| `epic` | `{slug, path}` of the epic searched; `null` for a task outside an epic |
+| `scanned` | `{files, chunks, skipped}`: the files read, the records cut from them, and `[{path, reason}]` with `reason` `too_large` or `unreadable` |
+| `tookMs` | the time of the search, the reading included, in milliseconds |
+| `results` | the records found, best first, at most `--limit` (default 5) |
+
+A result:
+
+| Key | Value |
+|---|---|
+| `rank` | its place, from 1 |
+| `path`, `line`, `endLine` | the file and the record's first and last line, from 1 |
+| `heading` | the headings above the record, outermost first |
+| `class` | where it comes from: `knowledge`, `decision` (the epic's `knowledge.md`, `decisions.md`), `rule` (the hand-written part of `.claude/rules/*.md`, the owner's sections of `AGENTS.md`), `outcome` (the epic's `tasks.md`), `finding` (`## For the epic` of a task's `notes.md`), `note` (other notes, `.learnings`, `.claude-memory`, `description.md`), `doc` (any other file), `merged` (under `### Merged into the epic`) |
+| `task` | `{slug, status, archived}` of the task the record is in; `null` for the epic's own files. `status` is the task's status as its state holds it (`open`, `review`, `done`, `archived`, ...), `null` when its state does not read. Where the record is, never evidence for it |
+| `date` | the first `YYYY-MM-DD` of the record, else of its nearest heading; `null` without one |
+| `score` | the ranking score, comparable only within one search |
+| `excerpt` | up to 3 lines and 280 characters of the record: the lines with the most words of the query |
+| `evidence` | what the record itself cites, at most 8: commit hashes in backticks and `file:line` references first, then URLs, then PRs and issues (`#12`; `shop #12` or `PR #12` when the word before names what it is of: `PR`, `MR`, `pull`, `issue`, a source of the workspace, or a capitalised or identifier-like word) |
+| `supersedes` | `false`, or `{path}`: the record says it supersedes or replaces another, in the file it names in backticks, else its own |
+| `superseded` | the record says it was superseded, replaced or is outdated, or its file's frontmatter has `status: deprecated` or `superseded_by` |
+| `replacedBy` | what replaces it: an absolute path, a URL, or the frontmatter's `superseded_by` as written; `null` when not named |
+| `mergedTo` | for a `merged` record, the files named by the nearest "To `...`" line above it in its section, absolute; `[]` otherwise |
+| `also` | `[{path, line}]`, at most 2: records of other files that repeat this one, left out of `results`. Two records repeat each other when 70% of the smaller one's words are in the larger, the smaller has at least 5 words and at least half as many as the larger; the words of their text, not their headings |
+
+```json
+{
+  "query": "checkout coupons",
+  "workspace": "/home/alice/ws/shop",
+  "epic": { "slug": "shop", "path": "/home/alice/ws/shop" },
+  "scanned": { "files": 42, "chunks": 380, "skipped": [] },
+  "tookMs": 35,
+  "results": [{
+    "rank": 1, "path": "/home/alice/ws/shop/knowledge.md", "line": 18, "endLine": 18,
+    "heading": ["Knowledge: shop", "Pitfalls"], "class": "knowledge", "task": null,
+    "date": "2026-12-02", "score": 7.412,
+    "excerpt": "- The ACME shop checkout drops coupons while `coupon-sync-enabled` is on ...",
+    "evidence": ["a1b2c3d", "PR #12"], "supersedes": false, "superseded": false,
+    "replacedBy": null, "mergedTo": [], "also": [{ "path": "/home/alice/ws/shop/cart/notes.md", "line": 34 }]
+  }]
+}
+```
 
 ### hide
 
