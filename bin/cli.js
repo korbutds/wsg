@@ -1092,7 +1092,7 @@ async function statusCommand(given, value, flags, needTask) {
 }
 
 // `wsg wave <task> [N|none]`, `wsg block <task> [--reason T] [--waits a,b]`, `wsg unblock <task>`: a
-// task's place in its epic's queue (lib/queue.js). One implementation, modelled on wsg status: the
+// task's place in its epic's queue (lib/queue.js); `wsg start` and `wsg title` share it. One implementation, modelled on wsg status: the
 // task named as status names it, planned with nothing touched, then its state and the epic's
 // tasks.md written in one transaction under the epic's lock and the task's; a refused plan is the
 // same document with --dry-run and without. wsg wave <task> alone prints the wave.

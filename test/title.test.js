@@ -228,6 +228,8 @@ process.on('exit', () => {
       assert.strictEqual(d.code, 0, d.all);
       assert.strictEqual(readState(pay).title, 'Paid');
       assert.strictEqual(readState(pay).status, 'done');
+      const line = read(ep, 'tasks.md').toString('utf8').split('\n').find((l) => l.includes('`pay/`'));
+      assert.match(line, /`pay\/` — Paid/);
     });
     it('a task without a title: the slug headings are replaced', () => {
       const bare = path.join(ep, 'bare');
@@ -273,6 +275,27 @@ process.on('exit', () => {
       assert.ok(!r.doc.warnings.some((w) => /spec\.md/.test(w)));
       assert.ok(!fs.existsSync(path.join(cart, 'spec.md')));
     });
+    it('another heading file that is a symbolic link: invalid input, the same with --dry-run, nothing written', () => {
+      const target = path.join(tmp, 'checklist-target.md');
+      fs.writeFileSync(target, '# Checklist: Basket\n');
+      const saved = read(cart, 'checklist.md');
+      fs.unlinkSync(path.join(cart, 'checklist.md'));
+      fs.symlinkSync(target, path.join(cart, 'checklist.md'));
+      try {
+        const before = snapshot(cart);
+        const s = json(['title', 'shop/cart', 'Other']);
+        const d = json(['title', 'shop/cart', 'Other', '--dry-run']);
+        assert.strictEqual(s.code, 2, s.all);
+        assert.strictEqual(s.doc.error.code, 'invalid_input');
+        assert.deepStrictEqual(d.doc.error, s.doc.error);
+        assert.deepStrictEqual(snapshot(cart), before);
+        assert.strictEqual(fs.readFileSync(target, 'utf8'), '# Checklist: Basket\n');
+        assert.strictEqual(readState(cart).title, 'Basket');
+      } finally {
+        fs.unlinkSync(path.join(cart, 'checklist.md'));
+        fs.writeFileSync(path.join(cart, 'checklist.md'), saved);
+      }
+    });
     it('a plan.md that is a symbolic link is left as it is, with a warning', () => {
       const target = path.join(tmp, 'plan-target.md');
       fs.writeFileSync(target, '# Plan: Basket\n');
@@ -304,6 +327,15 @@ process.on('exit', () => {
         assert.deepStrictEqual(read(ep, 'tasks.md'), tasks);
       });
     }
+    it('--dry-run without --json and an error: exit 2, the plan with the error, nothing written', () => {
+      const before = snapshot(pay);
+      const d = wsg(['title', 'shop/pay', '', '--dry-run']);
+      assert.strictEqual(d.code, 2, d.all);
+      const plan = JSON.parse(d.out);
+      assert.match(plan.errors[0], /the title is empty/);
+      assert.strictEqual(plan.changed, false);
+      assert.deepStrictEqual(snapshot(pay), before);
+    });
     it('an empty title without --json: exit 2, the error on stderr, nothing written', () => {
       const before = snapshot(pay);
       const r = wsg(['title', 'shop/pay', ' ']);
@@ -344,6 +376,42 @@ process.on('exit', () => {
       assert.deepStrictEqual(snapshot(pay), before);
     });
     writeState(pay, st);
+
+    const old = newTask('old', ['--title', 'Old']);
+    assert.strictEqual(wsg(['close', 'shop/old']).code, 0);
+    const archived = json(['archive', 'shop/old']);
+    const oldBefore = snapshot(old);
+    const oldSet = json(['title', 'shop/old', 'New']);
+    it('a task archived by wsg archive: its title reads, a change is refused, nothing written', () => {
+      assert.strictEqual(archived.code, 0, archived.all);
+      assert.strictEqual(oldSet.code, 2, oldSet.all);
+      assert.match(oldSet.doc.error.message, /is archived: its title is frozen/);
+      assert.strictEqual(wsg(['title', 'shop/old']).out, 'Old\n');
+      assert.deepStrictEqual(snapshot(old), oldBefore);
+    });
+  }
+
+  console.log('locks');
+  {
+    const pay = path.join(ep, 'pay');
+    const held = JSON.stringify({ pid: process.pid, time: new Date().toISOString() });
+    for (const [what, dir] of [['the task', pay], ['the epic', ep]]) {
+      const lockFile = path.join(dir, '.claude', 'wsg.lock');
+      fs.writeFileSync(lockFile, held);
+      const before = snapshot(pay);
+      const busy = json(['title', 'shop/pay', 'Locked']);
+      const r = json(['title', 'shop/pay']);
+      const d = json(['title', 'shop/pay', 'Locked', '--dry-run']);
+      const after = snapshot(pay);
+      fs.unlinkSync(lockFile);
+      it(`${what}'s lock held: busy, exit 2, nothing written; a read and a dry run take none`, () => {
+        assert.strictEqual(busy.code, 2, busy.all);
+        assert.strictEqual(busy.doc.error.code, 'busy');
+        assert.deepStrictEqual(after, before);
+        assert.strictEqual(r.code, 0, r.all);
+        assert.strictEqual(d.code, 0, d.all);
+      });
+    }
   }
 
   console.log('--dry-run');
