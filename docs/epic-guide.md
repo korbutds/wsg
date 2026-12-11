@@ -42,7 +42,7 @@ several or all tasks of the epic, follow "Creating tasks from the epic" below.
    ```
 
    `--description`: the task's description for the owner (`description.md`, later `wsg describe`) —
-   1–3 short sentences in the owner's language: what happened or what we want, and what should come
+   1–3 short sentences in the interface language: what happened or what we want, and what should come
    out; no status, code or paths.
 
    `--no-code` (the owner's answer above): no repository, no branch, `--sources` refused but for

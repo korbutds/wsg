@@ -8,8 +8,11 @@ worktrees, branch backups, copying files outside git, settings — and checks th
 
 ## Ground rules
 
-- Talk to the owner in their language. Write workspace files in English: translate their answers
-  faithfully, keep the meaning, and show the translated text for approval before writing it.
+- Talk to the owner in their language. Write the files for agents (`AGENTS.md`, rules, `notes.md`,
+  `README.md`) in English: translate their answers faithfully, keep the meaning, and show the
+  translated text for approval before writing it. What a person reads — the title, the items of
+  `checklist.md`, `spec.md`, `plan.md`, `description.md` — is written in the language the
+  `<!-- wsg:language -->` block of `AGENTS.md` names; without the block, in English.
 - Ask only what is missing: read `AGENTS.md`, `notes.md` and `.claude/wsg.json` first. Keep each
   answer to 1–3 lines — `AGENTS.md` is read in every session, and every line costs context.
 - Look before you ask: whatever the repositories can tell you, find out yourself and propose it.
@@ -32,15 +35,16 @@ Go through these in order. Each answer goes into its section of `AGENTS.md`, rep
    decide what is in scope. Example: "Users are logged out every hour: the refresh token is not
    renewed. ~20 support tickets a day." → section `## Why`. From it, write the task's description
    for the owner, unless `description.md` has one: `wsg describe <task> --text T` — 1–3 short
-   sentences in the owner's language, what happened or what we want and what should come out; no
+   sentences in the interface language, what happened or what we want and what should come out; no
    status, code or paths.
 2. **Ticket** — a key or a URL. `wsg new --ticket` writes it at creation; given later, write the
    `Ticket:` line under the title of `AGENTS.md` yourself: a URL as given; for a bare key, the
    tracker prefix `WSG_TRACKER_URL` from `~/.config/wsg/config` (if it is set there) followed by
    the key, else the key alone.
 3. **Definition of done** — something checkable: "a session survives 24 h, renewal is covered by
-   tests, the MR is open" → `## Definition of done`. Then write `checklist.md` from it (a task
-   with spec stages builds it later, from the spec — see below): one
+   tests, the MR is open" → `## Definition of done`. Then write `checklist.md` from it, in the
+   language of the `language` block (Ground rules); a task with spec stages builds it later, from
+   the spec — see below. One
    `- [ ]` line per verifiable item, replacing its `- [ ] FILL IN` line (a task made before wsg 0.8
    has no `checklist.md`: don't create one). Items are ticked `- [x]` later, only with evidence.
 4. **Out of scope** — nearby things not to touch. None — remove the section.
@@ -57,8 +61,9 @@ Go through these in order. Each answer goes into its section of `AGENTS.md`, rep
    epic gets the epic's rules in its `<!-- wsg:epic-rules -->` block instead: when the block holds
    rules, delete a FILL IN section left in the task, or keep in it only the rules this task adds.
 
-If the title is just the slug or not in English, propose a better one and update the `# ` heading
-of every file that repeats it.
+If the title is just the slug, propose a better one. In a task, set it with
+`wsg title <task> "<title>"`: it updates the `# ` heading of every file that repeats it. `wsg title`
+refuses an epic: there, update the `# ` heading of every file that repeats the title by hand.
 
 If an epic task's title starts with a wave number such as `8. `, use
 `wsg wave <task> --from-title --dry-run --json` to preview the migration. After the owner approves,

@@ -379,11 +379,21 @@ const sectionOf = (ep) => {
       assert.deepStrictEqual(headings(n).map((h) => h.replace(/ \(.*\)$/, '')), plainHeadings.map((h) => h.replace('markup', 'comment')));
       assert.strictEqual(W.forEpicPending(path.join(ep, 'comment'), W.readState(path.join(ep, 'comment'))), false);
     });
-    it('a title in another language: the translation note leaves ## Ticket as written', () => {
+    it('a title in another language: no translation task, it is in the interface language', () => {
       const x = wsg(['new', 'cart-ru', '--epic', 'bazaar', '--ticket', 'ACME-1', '--title', 'Корзина', '--no-code', '--no-launch']);
       assert.strictEqual(x.code, 0, x.all);
       const n = notes('cart-ru');
-      assert.match(n, /translate into English/);
+      assert.doesNotMatch(n, /translate into English/);
+      assert.doesNotMatch(n, /Leave the `## Ticket` section/);
+    });
+    it('an answer in another language: the translation note leaves ## Ticket and the title as written', () => {
+      // The answers come from the setup (generate.run): the template is what writes them.
+      const T = require(path.join(ROOT, 'lib', 'templates.js'));
+      const n = T.notesMd({ kind: 'task', slug: 'cart-ru', title: 'Корзина', epic: { slug: 'bazaar' },
+        problem: ['Корзина теряет товары после входа.'], draft: 'https://tracker.example/ACME-1' });
+      assert.match(n, /First-session task — translate into English/);
+      assert.match(n, /language in CLAUDE\.md, AGENTS\.md, README\.md, notes\.md, \.claude\/rules\//);
+      assert.match(n, /Leave the task title as it is\./);
       assert.match(n, /Leave the `## Ticket` section below as written: it is the tracker's text, not an answer\./);
       assert.doesNotMatch(notes('checkout'), /Leave the `## Ticket` section/);
     });

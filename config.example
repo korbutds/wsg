@@ -10,8 +10,10 @@ WS_ROOT="$HOME/workspaces"
 # WSG_AGENT="claude"
 
 # Language of CLI messages and ws: en or ru. If unset, taken from the locale (LC_ALL,
-# LC_MESSAGES, LANG). Workspace files are always English. ws picks up a change in a new terminal;
-# setting it here is more reliable than a LANG exported later in .zshrc.
+# LC_MESSAGES, LANG). Files for agents are always English; what a person reads in a task (title,
+# checklist, spec, plan, description) is in this language, kept by the task when it is made.
+# ws picks up a change in a new terminal; setting it here is more reliable than a LANG exported
+# later in .zshrc.
 # WSG_LANG="ru"
 
 # Tracker prefix: if the ticket (wsg new --ticket, or the setup dialogue) is just a key or number,
