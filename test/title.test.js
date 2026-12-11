@@ -170,7 +170,7 @@ process.on('exit', () => {
       assert.deepStrictEqual(r.doc.warnings, []);
       assert.strictEqual(readState(pay).title, title);
       for (const rel of FILES) assert.strictEqual(firstLine(pay, rel), heading('pay', rel, title), rel);
-      assert.match(read(ep, 'tasks.md').toString('utf8'), /`pay\/` — Смена "названия" — тест/);
+      assert.match(read(ep, 'tasks.md').toString('utf8'), /`pay\/` TASK-0001 — Смена "названия" — тест/);
       assert.ok(noLock(pay) && noLock(ep));
     });
     it('Cyrillic, quotes and the dash are UTF-8 bytes as given', () => {
@@ -229,7 +229,7 @@ process.on('exit', () => {
       assert.strictEqual(readState(pay).title, 'Paid');
       assert.strictEqual(readState(pay).status, 'done');
       const line = read(ep, 'tasks.md').toString('utf8').split('\n').find((l) => l.includes('`pay/`'));
-      assert.match(line, /`pay\/` — Paid/);
+      assert.match(line, /`pay\/` TASK-0001 — Paid/);
     });
     it('a task without a title: the slug headings are replaced', () => {
       const bare = path.join(ep, 'bare');

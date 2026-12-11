@@ -6,7 +6,7 @@ messages, a crash's stack). This file describes `schemaVersion` 1, as `lib/json.
 `bin/cli.js` produce it.
 
 Commands that take `--json`: `new`, `add`, `remove`, `refresh`, `check`, `list`, `status`, `close`,
-`describe`, `wave`, `title`, `block`, `unblock`, `start`, `next`, `archive`, `unarchive`, `reorder`,
+`describe`, `wave`, `title`, `codes`, `block`, `unblock`, `start`, `next`, `archive`, `unarchive`, `reorder`,
 `hide`, `move`, `promote`, `upgrade`, `context add`, `context note`, `context remove`, `context list`, `mcp add`, `mcp remove`,
 `mcp disable`, `mcp enable`, `mcp list`, `memory search`, `studio install`, and `wsg --version --json`. Any other command given `--json` refuses it as an unknown flag, in the
 envelope (`invalid_input`). `--json` is read before anything else can refuse, so a flag error, a
@@ -79,9 +79,11 @@ settings file that can't be read or an unknown command is an envelope too.
 
 ### new
 
-`{workspace, kind, slug, title, epic, ticket, ticketText, status, noCode, spec, description, sources, launched}`. `epic` is
+`{workspace, kind, slug, title, epic, ticket, ticketText, code, status, noCode, spec, description, sources, launched}`. `epic` is
 the epic's slug or `null`; `ticket` the parsed key, `ticketText` the text as given (a standalone
-task keeps its ticket only in `AGENTS.md`, not in its state, so `list` gives it `ticket: null`); `status` is
+task keeps its ticket only in `AGENTS.md`, not in its state, so `list` gives it `ticket: null`); `code`
+the task's code in its epic, `TASK-NNNN` (see `codes`), as given, or as planned in a dry run (after
+the codes the epic's tasks without one get first), `null` outside an epic; `status` is
 `"open"` (`null` for an epic); `noCode` is `true` for `--no-code` (a task without a repository:
 it takes no source of its epic), else `false`; `spec` is `true` for `--spec` (`spec.md`, `plan.md`
 and the Stages section of `AGENTS.md`), else `false`; `description` is the text `--description` gives
@@ -158,6 +160,7 @@ and tasks in `WS_ROOT` — each epic's tasks in its `tasks`. Each entry:
 | `title` | from the state |
 | `description` | a task's description for the owner: its `description.md` as text, normalized as `describe` gives it; `null` without the file, for one holding only whitespace, for anything but a task, and for one that is no file of its own (a symlink, a directory), is bigger than 64 KiB (65536 bytes) or can't be read — `problems` says so |
 | `ticket` | the key a task of an epic keeps in its state; `null` for anything else, a standalone task with a ticket included (it keeps it only in `AGENTS.md`) |
+| `code` | a task of an epic's code, `TASK-NNNN` (see `codes`); `null` without one and for anything else, a task outside an epic included (a code an older wsg left there is ignored) |
 | `status` | `open`, `review`, `done`, `archived` for a task — or a value a later wsg wrote, as it is (`problems` says so); `null` for an epic, a 0.1 workspace and one whose state does not read |
 | `closed` | the UTC date it was closed, while done; else `null` |
 | `archived` | the UTC date `wsg archive` took it, an epic included; else `null` |
@@ -418,6 +421,36 @@ no-op, `changed` `false`, nothing written. A failed write rolls everything back 
 | `files` | task-relative paths of headings rewritten (planned in a dry run); `[]` when nothing changes |
 | `tasksMdUpdated` | whether the epic's `tasks.md` changed (planned, in a dry run) |
 
+### codes
+
+`wsg codes [<epic>]`: a code for each task of an epic that has none. A code is `TASK-` and a number
+padded with zeros to 4 digits (`TASK-0042`; 5 and more past 9999), kept as `code` in the task's
+`.claude/wsg.json`; numbering is the epic's own, its counter `nextCode` in the epic's state (the
+number the next code gets). The tasks without a code — made before codes: done and archived ones
+too — get the numbers from `max(nextCode, the highest number a task has + 1)` on, in the order they
+were made: `created`, then the birth time of the task's directory, then the slug. A code once given
+never changes (`title`, `status`, `wave`, `archive`, `unarchive` keep it), and a number is never given
+twice, even after its task is deleted or moved out. A task whose state does not read and a code two
+tasks have are warnings, nothing is fixed. `new --epic` and `move` into an epic give codes the same way
+first, skipping a task another command holds (a warning; it keeps no number). The epic found as for
+`next`; a task outside an epic, a workspace that is no epic and an archived epic are `invalid_input`,
+`result` `null`, the same with `--dry-run` and without. Written in one transaction under the epic's
+lock, then each task's: the tasks' states, the epic's state, its `tasks.md`; a task another command
+holds refuses the run (`busy`, nothing written); a failed write rolls everything back (`step_failed`).
+A dry run takes no lock. Nothing to give is a no-op, `changed` `false`, exit 0. Not to be confused with
+`code` in the result of `refresh` in an epic, which says why a task was not refreshed.
+
+`{workspace, epic, assigned, nextCode, changed, tasksMdUpdated}`
+
+| Key | Value |
+|---|---|
+| `workspace` | the epic |
+| `epic` | its slug |
+| `assigned` | `[{task, path, code}]`: the tasks given a code (planned, in a dry run), in the order of their numbers; `[]` for none |
+| `nextCode` | the epic's counter after: the number the next code gets |
+| `changed` | whether anything is written: a code to give, or the counter to move |
+| `tasksMdUpdated` | whether the epic's `tasks.md` changed (planned, in a dry run) |
+
 ### block and unblock
 
 `wsg block <task> [--reason T] [--waits a,b]` replaces the task's blocked record with one of today:
@@ -469,7 +502,7 @@ epic of the task you are in; anything else is `invalid_input`. Nothing ready is 
 | `workspace` | the epic |
 | `epic` | its slug |
 | `wave` | the wave of the `next` tasks; `null` when none is ready or they have no wave |
-| `next`, `ready`, `started`, `waiting`, `blocked` | the tasks with that `queue` (as in list) in the epic's order; `ready` holds the `next` ones too. A task: `{slug, path, title, description, ticket, wave, queue, blocked, waitingFor}`, each as in list |
+| `next`, `ready`, `started`, `waiting`, `blocked` | the tasks with that `queue` (as in list) in the epic's order; `ready` holds the `next` ones too. A task: `{slug, path, title, description, ticket, code, wave, queue, blocked, waitingFor}`, each as in list |
 
 ### memory search
 
@@ -598,7 +631,12 @@ already is a no-op, `changed` `false`. Changes in a worktree are no refusal: the
 task moves as it is, with a warning; so do entries under `## For the epic` its epic has not merged,
 and a source of the target epic with a branch template the task has not attached (`wsg add <name>`).
 
-`{workspace, kind, slug, status, from, to, changed, newEpic, paths, blockers, regenerates, relinked, dropped, ticketDropped, notesForEpic, tasksMdUpdated}`
+Its code (see `codes`) is its epic's: `--out` drops it; into an epic, an old one is dropped and the
+task gets the next code of the epic it joins (a new epic starts at `TASK-0001`), the epic's counter
+moved in the same transaction. The tasks of that epic without a code get theirs first, in a
+transaction of their own, as for `new`.
+
+`{workspace, kind, slug, status, from, to, changed, newEpic, paths, blockers, regenerates, relinked, dropped, ticketDropped, code, previousCode, codeDropped, notesForEpic, tasksMdUpdated}`
 
 | Key | Value |
 |---|---|
@@ -614,6 +652,9 @@ and a source of the target epic with a branch template the task has not attached
 | `relinked` | the sources the target epic has too, the same name and directory: taken from it (`from` `"epic"`), as `wsg add <name>` in a task of it takes them |
 | `dropped` | the sources taken from the old epic that become the task's own (`from` gone, their rule rewritten if wsg's text) |
 | `ticketDropped` | out of an epic: whether the ticket key left the state |
+| `code` | into an epic: the code the task gets there (planned, in a dry run); `null` out of an epic and when refused |
+| `previousCode` | the code the task had before, or `null` |
+| `codeDropped` | out of an epic: whether a code left the state |
 | `notesForEpic` | into an epic: whether `notes.md` gets the `## For the epic` section |
 | `tasksMdUpdated` | `{from, to}`: whether the `tasks.md` block of the epic it left and of the one it joined changed (planned, in a dry run) |
 
@@ -727,7 +768,7 @@ A file or note edited by hand since wsg wrote it is refused by `context remove` 
 | `item` | the item added, rewritten or removed, as in `context list`; `null` when a refused plan got no further |
 | `files` | the epic's paths written or removed: the copied file or the note, `AGENTS.md`, `.claude/wsg.json`; `[]` when refused |
 | `restartNeeded` | whether the index block changed: a session already running keeps the `AGENTS.md` it started with (the files themselves are readable at once) |
-| `tasks` | `[{task, path, refreshed, code, reason}]`, one per task directory of the epic, by name (one whose state does not read included, as `failed`). `refreshed` `true` once its generated parts were rendered again, with `code` and `reason` `null`; otherwise `code` says why, a stable value: `done` (left as it is), `archived` (left as it is), `busy` (another wsg command holds it), `other_epic` (its state names another epic), `interrupted` (stopped before it), `failed`; `reason` says the same for people. A task not refreshed catches up at its next `wsg refresh`. In a dry run nothing is refreshed: `refreshed` `false` with `code` and `reason` `null` for each task a real run would refresh |
+| `tasks` | `[{task, path, refreshed, code, reason}]`, one per task directory of the epic, by name (one whose state does not read included, as `failed`). `refreshed` `true` once its generated parts were rendered again, with `code` and `reason` `null`; otherwise `code` says why, a stable value (a reason, not a task's code — see `codes`): `done` (left as it is), `archived` (left as it is), `busy` (another wsg command holds it), `other_epic` (its state names another epic), `interrupted` (stopped before it), `failed`; `reason` says the same for people. A task not refreshed catches up at its next `wsg refresh`. In a dry run nothing is refreshed: `refreshed` `false` with `code` and `reason` `null` for each task a real run would refresh |
 
 ### context list
 

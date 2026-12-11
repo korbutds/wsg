@@ -180,7 +180,7 @@ function make(slug, sources = [], extra = [], env = {}) {
       assert.deepStrictEqual(r.tasksMdUpdated, { from: false, to: true });
       assert.deepStrictEqual(r.relinked, ['shop-api']);
       assert.strictEqual(r.notesForEpic, true);
-      assert.deepStrictEqual(Object.keys(r), ['workspace', 'kind', 'slug', 'status', 'from', 'to', 'changed', 'newEpic', 'paths', 'blockers', 'regenerates', 'relinked', 'dropped', 'ticketDropped', 'notesForEpic', 'tasksMdUpdated']);
+      assert.deepStrictEqual(Object.keys(r), ['workspace', 'kind', 'slug', 'status', 'from', 'to', 'changed', 'newEpic', 'paths', 'blockers', 'regenerates', 'relinked', 'dropped', 'ticketDropped', 'code', 'previousCode', 'codeDropped', 'notesForEpic', 'tasksMdUpdated']);
       assert.deepStrictEqual(tree(tmp), before);
     });
     const r = json(['move', 'cart', '--epic', 'shop']);
@@ -227,7 +227,7 @@ function make(slug, sources = [], extra = [], env = {}) {
       const a = read(dest, 'AGENTS.md');
       for (const b of ['epic', 'epic-rules', 'epic-context']) assert.match(a, new RegExp(`^<!-- wsg:${b} -->$`, 'm'));
     });
-    it('the epic\'s tasks.md lists it', () => assert.match(read(ep, 'tasks.md'), /^- `cart\/`$/m));
+    it('the epic\'s tasks.md lists it', () => assert.match(read(ep, 'tasks.md'), /^- `cart\/` TASK-0001$/m));
     it('no lock left behind, here or there', () => {
       assert.ok(!fs.existsSync(path.join(dest, '.claude', 'wsg.lock')));
       assert.ok(!fs.existsSync(path.join(ep, '.claude', 'wsg.lock')));
@@ -325,7 +325,7 @@ function make(slug, sources = [], extra = [], env = {}) {
     it('the epic: out of its order and its tasks.md, the other task stays', () => {
       assert.ok(!readState(ep).taskOrder.includes('belt'));
       assert.doesNotMatch(read(ep, 'tasks.md'), /belt/);
-      assert.match(read(ep, 'tasks.md'), /^- `shoe\/`$/m);
+      assert.match(read(ep, 'tasks.md'), /^- `shoe\/` TASK-0002$/m);
     });
     it('wsg check of the epic: no task of another epic, no fail', () => {
       const c = json(['check', ep]);
@@ -772,10 +772,14 @@ function make(slug, sources = [], extra = [], env = {}) {
       assert.strictEqual(st.kind, 'epic');
       assert.strictEqual(st.title, 'Lights');
       assert.deepStrictEqual(st.sources, []);
-      for (const f of ['AGENTS.md', 'CLAUDE.md', 'knowledge.md', 'decisions.md', path.join('.claude', 'wsg.json')]) {
+      for (const f of ['AGENTS.md', 'CLAUDE.md', 'knowledge.md', 'decisions.md']) {
         assert.strictEqual(read(ep, f), read(fresh, f).replaceAll(root2, wsRoot), f);
       }
-      assert.match(read(ep, 'tasks.md'), /^- `lamp3\/`$/m);
+      // The state as a fresh epic's, but for the counter: the task took TASK-0001.
+      const { nextCode, ...rest } = st;
+      assert.strictEqual(nextCode, 2);
+      assert.deepStrictEqual(rest, JSON.parse(read(fresh, path.join('.claude', 'wsg.json')).replaceAll(root2, wsRoot)));
+      assert.match(read(ep, 'tasks.md'), /^- `lamp3\/` TASK-0001$/m);
     });
     it('the task renders the new epic: no Owner rules yet', () => assert.match(read(dest, 'AGENTS.md'), /Epic `lights` has no Owner rules filled in yet/));
     const taken = json(['move', 'lights/lamp3', '--epic', 'lights', '--new-epic']);
@@ -821,7 +825,7 @@ function make(slug, sources = [], extra = [], env = {}) {
     const back = json(['move', 'scale', '--epic', 'market']);
     it('into an epic: its tasks.md shows it done', () => {
       assert.strictEqual(back.code, 0, back.all);
-      assert.match(read(wsRoot, 'market', 'tasks.md'), /^- `scale\/` \[done \d{4}-\d{2}-\d{2}\]$/m);
+      assert.match(read(wsRoot, 'market', 'tasks.md'), /^- `scale\/` TASK-\d{4} \[done \d{4}-\d{2}-\d{2}\]$/m);
     });
   }
 

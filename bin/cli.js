@@ -315,6 +315,7 @@ async function cmdNew(args) {
   // The epic's sources the task takes, every one resolved before anything is made: one refused
   // refuses the task, with nothing touched.
   const taken = { specs: [], plans: [], warnings: [], notes: [] };
+  let code = null;
   if (epic && planned) {
     const vars = { slug: meta.slug, ticket: generate.ticketKey(meta), given: (flags['--ticket'] || '').trim() };
     let names = noCode ? [] : epicSourcesOf(epic, flags['--sources']);
@@ -354,6 +355,8 @@ async function cmdNew(args) {
       if (rules && rules.kind === 'refused') taken.warnings.push(generate.epicRulesWarning(rules, false));
       const tasks = generate.renderTasks(epicWs, epic);
       if (dryRun) taken.warnings.push(...tasks.warnings);
+      // The code it gets: the next one after the codes the epic's older tasks get first (codesBefore).
+      code = W.codeOf(lib('codes').planCodes(epicWs, epic).nextCode);
     } catch (e) {
       errors.push(e.message);
     }
@@ -368,6 +371,8 @@ async function cmdNew(args) {
     // The ticket key parsed from what was given, as a task of an epic keeps it; the text as given.
     ticket: generate.ticketKey(meta) || null,
     ticketText: (flags['--ticket'] || '').trim() || null,
+    // A task of an epic: its code (TASK-NNNN), as planned or given; null outside an epic.
+    code,
     status: kind === 'epic' ? null : 'open',
     noCode,
     spec,
@@ -378,7 +383,7 @@ async function cmdNew(args) {
   if (json && errors.length) return J.fail('invalid_input', errors[0], { details: errors, result: result(), warnings: taken.warnings });
   if (dryRun && json) return J.succeed(result(), { warnings: taken.warnings });
   if (dryRun) {
-    const state = { ...generate.skeletonState({ ...meta, ...(epic ? { epic: { slug: epic.slug }, ticketKey: generate.ticketKey(meta) } : {}) }), sources: taken.specs };
+    const state = { ...generate.skeletonState({ ...meta, ...(epic ? { epic: { slug: epic.slug }, ticketKey: generate.ticketKey(meta), code } : {}) }), sources: taken.specs };
     process.stdout.write(`${JSON.stringify({
       workspace: target,
       state,
@@ -399,6 +404,9 @@ async function cmdNew(args) {
   for (const n of taken.notes) ui.info(`  ${n}`);
   let ws;
   try {
+    // The epic's tasks without a code get theirs first, in a transaction of its own: a new task must
+    // not get a number below the ones made before it. A task another command holds is skipped.
+    if (epicWs) await codesBefore(epicWs);
     ws = await generate.create({ ...meta, ...(epic ? { sources: taken.specs } : {}) }, cfg);
   } catch (e) {
     // The epic's files that can't be read or rendered: refused before anything was made.
@@ -423,9 +431,12 @@ async function cmdNew(args) {
   }
   // Not held through the agent's session: its setup runs wsg add, and the epic must stay usable.
   release();
+  const made = W.readState(ws);
+  code = made.code || null;
   // Under --json no agent is started: stdout is the envelope, and the caller starts it.
-  if (json) return J.succeed(result(W.readState(ws).sources));
+  if (json) return J.succeed(result(made.sources));
   ui.head(t(epicWs && taken.specs.length ? 'cli.createdWithSources' : 'cli.created', { ws }));
+  if (code) ui.info(t('codes.newTask', { code }));
   if (noCode) ui.info(t('cli.noCodeNext'));
   if (epicWs) {
     ui.info(t('cli.epicTaskNext', { epic: path.basename(epicWs) }));
@@ -463,6 +474,20 @@ async function cmdNew(args) {
     ui.info(t('cli.tellAgent'));
   }
   return 0;
+}
+
+// Before a task is made in an epic or moved into one: the epic's tasks without a code get theirs
+// (lib/codes.js), so the new one takes the next number. The caller holds the epic's lock. A task
+// another command holds is skipped with a warning. Returns what applyCodes did, or null for nothing.
+async function codesBefore(epicWs) {
+  const C = lib('codes');
+  const plan = C.planCodes(epicWs, lib('workspace').epicState(epicWs));
+  if (!plan.assign.length) return null;
+  const ui = lib('ui');
+  for (const w of plan.warnings) ui.warn(w);
+  const done = await C.applyCodes(epicWs, plan, { skipBusy: true });
+  if (done.assigned.length) ui.info(t('codes.givenBefore', { n: done.assigned.length, epic: path.basename(epicWs) }));
+  return done;
 }
 
 // The epic's sources a new task of it takes: `--sources a,b`, `none`, or — not given — the one with a
@@ -1299,6 +1324,111 @@ function cmdNext(args) {
   return 0;
 }
 
+// `wsg codes [<epic>]`: a code (TASK-NNNN, lib/codes.js) to each task of an epic that has none, in
+// the order they were made; done and archived tasks too, a code already given never changed. The
+// epic found as wsg next finds it. Planned, then under the epic's lock planned again and written in
+// one transaction; a task another command holds refuses the whole run, nothing written. A refusal is
+// the same with --dry-run and without.
+async function cmdCodes(args) {
+  const { flags, pos } = parse(args, FLAGS.codes, 1);
+  if (pos[0] !== undefined && flags['--ws'] !== undefined) invalid(t('next.twoEpics'));
+  const explicit = pos[0] !== undefined || flags['--ws'] !== undefined;
+  const found = targetWs(pos[0] !== undefined ? pos[0] : flags['--ws']);
+  if (!found) invalid(t('cli.notInWorkspace'));
+  if (found.legacy) invalid(t('cli.legacyWorkspace', { ws: found.ws }));
+  const W = lib('workspace');
+  const C = lib('codes');
+  const read = (dir) => {
+    try {
+      return W.readState(dir);
+    } catch (e) {
+      return invalid(e.message);
+    }
+  };
+  let ws = path.resolve(found.ws);
+  if (fs.lstatSync(ws).isSymbolicLink()) ws = fs.realpathSync(ws);
+  let st = read(ws);
+  if (!explicit && st.kind === 'task' && st.epic) {
+    try {
+      ({ epicWs: ws } = lib('queue').epicForTask(fs.realpathSync(ws), st));
+    } catch (e) {
+      invalid(e.message);
+    }
+    st = read(ws);
+  } else if (st.kind === 'task') invalid(t(st.epic ? 'codes.taskOfEpic' : 'codes.noEpic', { ws, epic: st.epic ? st.epic.slug : '' }));
+  if (st.kind !== 'epic') invalid(t('codes.epicOnly', { ws, kind: st.kind }));
+  if (W.isArchived(st)) invalid(t('codes.archived', { ws, name: path.basename(ws) }));
+  currentWs = ws;
+  const dryRun = !!flags['--dry-run'];
+  const json = J.active();
+  const planOf = (epic) => {
+    try {
+      return C.planCodes(ws, epic);
+    } catch (e) {
+      return invalid(e.message);
+    }
+  };
+  let plan = planOf(st);
+  let release = () => {};
+  if (!dryRun) {
+    release = lock(ws);
+    st = read(ws);
+    if (W.isArchived(st)) invalid(t('codes.archived', { ws, name: path.basename(ws) }));
+    plan = planOf(st);
+  }
+  // Every key always there, the paths absolute (docs/json-contract.md).
+  const result = (done = null) => ({
+    workspace: ws,
+    epic: st.slug,
+    assigned: (done ? done.assigned : plan.assign).map((a) => ({ task: a.task, path: a.path, code: a.code })),
+    nextCode: done ? done.nextCode : plan.nextCode,
+    changed: plan.changed,
+    tasksMdUpdated: done ? done.tasksMdUpdated : plan.tasksMd.changed,
+  });
+  const warnings = [...plan.warnings, ...plan.tasksMd.warnings];
+  if (dryRun && json) return J.succeed(result(), { warnings });
+  if (dryRun) {
+    process.stdout.write(`${JSON.stringify({ ...result(), warnings }, null, 2)}\n`);
+    return 0;
+  }
+  const ui = lib('ui');
+  if (!plan.changed) {
+    release();
+    if (json) return J.succeed(result(), { warnings });
+    for (const w of warnings) ui.warn(w);
+    ui.ok(t('codes.none', { epic: st.slug }));
+    return 0;
+  }
+  if (!json) for (const w of warnings) ui.warn(w);
+  guardPlatform();
+  let done;
+  try {
+    done = await C.applyCodes(ws, plan);
+  } catch (e) {
+    if (e && e.busy) die(e.message, INVALID, 'busy');
+    if (e && e.invalid) invalid(e.message);
+    if (e && e.name === 'Interrupted') {
+      if (json) return J.fail('interrupted', cancelled(e), { ...J.rollbackOf(e, ws), warnings });
+      process.stderr.write(`${cancelled(e)}\n`);
+      return 130;
+    }
+    if (e && e.rollback) {
+      if (json) return J.fail('step_failed', String(e.message), { ...J.rollbackOf(e, ws), warnings });
+      process.stderr.write(`wsg: ${String(e.message)}\n`);
+      return 1;
+    }
+    throw e;
+  }
+  release();
+  if (json) return J.succeed(result(done), { warnings });
+  if (done.assigned.length) {
+    ui.head(t('codes.given', { n: done.assigned.length, epic: st.slug }));
+    for (const a of done.assigned) ui.info(`  ${a.code}  ${a.task}`);
+  } else ui.ok(t('codes.counter', { epic: st.slug, code: W.codeOf(done.nextCode) }));
+  if (done.tasksMdUpdated) ui.info(t('cli.statusTasksMd', { file: path.join(ws, 'tasks.md') }));
+  return 0;
+}
+
 // `wsg memory search <query...>`: a ranked search over an epic's notes and decisions (lib/memory.js).
 // The workspace as wsg next finds it: --ws, else the one you are in; a task of an epic searches its
 // whole epic, a task outside one its own directory. Only reads: no lock, no write. A word of the query
@@ -1978,6 +2108,17 @@ async function cmdMove(args) {
     for (const e of plan.errors) process.stderr.write(`wsg: ${e}\n`);
     return INVALID;
   }
+  // Into an epic: its tasks without a code get theirs first (codesBefore), then the plan again, with
+  // the code the task gets after them.
+  if (plan.toEpic && M.changes(plan) && await codesBefore(plan.toEpicWs)) {
+    state = readState(ws);
+    plan = M.planMove(ws, state, { ...want, codesGiven: true }, cfg);
+    if (plan.errors.length) {
+      if (json) return J.fail('invalid_input', plan.errors[0], { details: plan.errors, result: result(), warnings: plan.warnings });
+      for (const e of plan.errors) process.stderr.write(`wsg: ${e}\n`);
+      return INVALID;
+    }
+  }
   if (!M.changes(plan)) {
     if (json) return J.succeed(result(), { warnings: plan.warnings });
     ui.ok(t('move.same', { name: plan.name }));
@@ -2016,6 +2157,8 @@ async function cmdMove(args) {
   if (adopted.length) ui.info(t('move.adoptedSources', { list: adopted.join(', '), epic: plan.to.epic }));
   if (plan.dropped.length) ui.info(t('move.droppedSources', { list: plan.dropped.join(', ') }));
   if (plan.ticketDropped) ui.info(t('move.ticketDropped'));
+  if (plan.codeDropped) ui.info(t('move.codeDropped', { code: plan.previousCode }));
+  if (plan.code) ui.info(t(plan.previousCode ? 'move.codeChanged' : 'move.codeGiven', { code: plan.code, previous: plan.previousCode }));
   if (plan.notes !== null) ui.info(t('move.notesForEpic'));
   if (done.tasksMdUpdated.from) ui.info(t('cli.statusTasksMd', { file: path.join(plan.fromEpicWs, 'tasks.md') }));
   if (done.tasksMdUpdated.to) ui.info(t('cli.statusTasksMd', { file: path.join(plan.toEpicWs, 'tasks.md') }));
@@ -2625,6 +2768,7 @@ const COMMANDS = {
   describe: cmdDescribe,
   wave: cmdWave,
   title: cmdTitle,
+  codes: cmdCodes,
   block: cmdBlock,
   unblock: cmdUnblock,
   start: cmdStart,

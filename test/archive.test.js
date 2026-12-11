@@ -1272,7 +1272,7 @@ function task(slug, sources = [], extra = []) {
     it('knowledge, decisions, context, notes, memory and rules byte-identical, the epic\'s and its tasks\'', () => assert.deepStrictEqual(keptAll(), k0));
     it('tasks.md marks every task [archived date]; AGENTS.md of the epic has the block', () => {
       const tasks = read(ep, 'tasks.md');
-      for (const s of ['t1', 't2', 't3']) assert.match(tasks, new RegExp(`^- \`${s}/\` \\[archived \\d{4}-\\d{2}-\\d{2}\\]$`, 'm'));
+      for (const s of ['t1', 't2', 't3']) assert.match(tasks, new RegExp(`^- \`${s}/\` TASK-\\d{4} \\[archived \\d{4}-\\d{2}-\\d{2}\\]$`, 'm'));
       assert.match(read(ep, 'AGENTS.md'), /This epic is archived since .*, with its tasks: links removed: `repo\d+`\./);
     });
     const l = json(['list']);

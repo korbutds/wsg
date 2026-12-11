@@ -950,7 +950,7 @@ const cfg = { WS_ROOT: wsRoot, WSG_GLOBAL_MEMORY: '', WSG_PARENT_CONTEXT: '' };
     });
     it('notes.md has a ## For the epic section', () => assert.match(read('notes.md'), /\n## For the epic\n\n<!-- what the next task of the epic should know/));
     it('README.md names the epic', () => assert.match(read('README.md'), /^Workspace kind: \*\*task\*\* \(epic `shop`\)\.$/m));
-    it('the epic\'s tasks.md lists it', () => assert.match(fs.readFileSync(path.join(ep, 'tasks.md'), 'utf8'), /<!-- wsg:tasks -->\n- `pay-fix\/` PROJ-42 — Pay fix\n<!-- \/wsg:tasks -->/));
+    it('the epic\'s tasks.md lists it', () => assert.match(fs.readFileSync(path.join(ep, 'tasks.md'), 'utf8'), /<!-- wsg:tasks -->\n- `pay-fix\/` TASK-0001 PROJ-42 — Pay fix\n<!-- \/wsg:tasks -->/));
     it('rendering the new task changes nothing', () =>
       assert.deepStrictEqual(generate.changedFiles(generate.computeRender(ws, W.readState(ws), null)), []));
     it('nor does rendering the epic', () =>
@@ -978,7 +978,7 @@ const cfg = { WS_ROOT: wsRoot, WSG_GLOBAL_MEMORY: '', WSG_PARENT_CONTEXT: '' };
       assert.ok(!('ticket' in W.readState(path.join(ep, 'no-key'))));
     });
     it('tasks.md lists them all, by directory', () =>
-      assert.match(fs.readFileSync(path.join(ep, 'tasks.md'), 'utf8'), /<!-- wsg:tasks -->\n- `by-key\/` PROJ-7\n- `by-text\/`\n- `no-key\/`\n- `pay-fix\/` PROJ-42 — Pay fix\n<!-- \/wsg:tasks -->/));
+      assert.match(fs.readFileSync(path.join(ep, 'tasks.md'), 'utf8'), /<!-- wsg:tasks -->\n- `by-key\/` TASK-0002 PROJ-7\n- `by-text\/` TASK-0003\n- `no-key\/` TASK-0004\n- `pay-fix\/` TASK-0001 PROJ-42 — Pay fix\n<!-- \/wsg:tasks -->/));
 
     it('refresh in the task puts the epic block back from its own state, with the epic unreadable', () => {
       const file = path.join(ws, 'AGENTS.md');
@@ -1782,7 +1782,7 @@ const cfg = { WS_ROOT: wsRoot, WSG_GLOBAL_MEMORY: '', WSG_PARENT_CONTEXT: '' };
       assert.ok(fs.lstatSync(path.join(pay, 'src-lib')).isSymbolicLink());
     });
     it('the task\'s state passes, with from: "epic" on its sources', () => assert.strictEqual(W.stateProblem(ps), ''));
-    it('the epic\'s tasks.md lists the task', () => assert.match(fs.readFileSync(path.join(ep, 'tasks.md'), 'utf8'), /- `pay\/` PROJ-42\n/));
+    it('the epic\'s tasks.md lists the task', () => assert.match(fs.readFileSync(path.join(ep, 'tasks.md'), 'utf8'), /- `pay\/` TASK-0001 PROJ-42\n/));
     const childRule = fs.readFileSync(path.join(pay, '.claude', 'rules', 'src-api.md'), 'utf8');
     const epicRule = fs.readFileSync(path.join(ep, '.claude', 'rules', 'src-api.md'), 'utf8');
     it('the task\'s rule states its branch and points to the epic\'s rule for the shared facts', () => {
@@ -2040,7 +2040,7 @@ const cfg = { WS_ROOT: wsRoot, WSG_GLOBAL_MEMORY: '', WSG_PARENT_CONTEXT: '' };
     it('the epic: 0 errors, its tasks listed with their tickets', () => {
       assert.strictEqual(ce.code, 0, ce.out);
       assert.match(ce.out, /Total: 0 errors/);
-      assert.match(ce.out, /OK +task bare\n.*OK +task pay PROJ-42/);
+      assert.match(ce.out, /OK +task bare TASK-0002\n.*OK +task pay TASK-0001 PROJ-42/);
       assert.doesNotMatch(ce.out, /run wsg refresh/);
     });
     it('the epic\'s own budget has no breakdown', () => assert.doesNotMatch(ce.out, /this task:|the epic above/));
@@ -2131,7 +2131,7 @@ const cfg = { WS_ROOT: wsRoot, WSG_GLOBAL_MEMORY: '', WSG_PARENT_CONTEXT: '' };
     });
     const epicState = path.join(ep, W.STATE_FILE);
     const epicText = fs.readFileSync(epicState, 'utf8');
-    fs.writeFileSync(epicState, JSON.stringify({ ...JSON.parse(epicText), kind: 'process', version: 2, sources: [] }));
+    fs.writeFileSync(epicState, JSON.stringify({ ...JSON.parse(epicText), kind: 'process', version: 2, sources: [], nextCode: undefined }));
     it('the directory above is no epic: FAIL', () => {
       const r = checkOut(bare);
       assert.strictEqual(r.code, 1, r.out);
@@ -2228,7 +2228,7 @@ const cfg = { WS_ROOT: wsRoot, WSG_GLOBAL_MEMORY: '', WSG_PARENT_CONTEXT: '' };
       const r = checkOut(ep);
       assert.strictEqual(r.code, 0, r.out);
       assert.match(r.out, /WARN broken\/ — cannot read .*: not listed as a task of the epic, and tasks\.md has no line for it, until it is fixed/);
-      assert.match(r.out, /OK +task pay PROJ-42/);
+      assert.match(r.out, /OK +task pay TASK-0001 PROJ-42/);
     });
     it('and check --json has it as a warn item of the epic\'s report', () => {
       const r = wsg(['check', ep, '--json'], { env });
@@ -2355,7 +2355,7 @@ const cfg = { WS_ROOT: wsRoot, WSG_GLOBAL_MEMORY: '', WSG_PARENT_CONTEXT: '' };
     const tasksMd = read(ep, 'tasks.md');
     const epAgents = read(ep, 'AGENTS.md');
     const epClaude = read(ep, 'CLAUDE.md');
-    it('tasks.md lists both tasks in its block', () => assert.match(tasksMd, /<!-- wsg:tasks -->\n- `cart\/`\n- `pay\/` PROJ-42\n<!-- \/wsg:tasks -->/));
+    it('tasks.md lists both tasks in its block', () => assert.match(tasksMd, /<!-- wsg:tasks -->\n- `cart\/` TASK-0002\n- `pay\/` TASK-0001 PROJ-42\n<!-- \/wsg:tasks -->/));
     fs.writeFileSync(path.join(ep, 'tasks.md'), tasksMd.replace(/\n<!-- wsg:tasks -->\n[\s\S]*?<!-- \/wsg:tasks -->\n/, ''));
     fs.writeFileSync(path.join(ep, 'AGENTS.md'), epAgents.replace(/<!-- wsg:advisor -->\n[\s\S]*?<!-- \/wsg:advisor -->\n/, ''));
     fs.writeFileSync(path.join(ep, 'CLAUDE.md'), epClaude.replace(/\n<!-- wsg:advisor -->\n[\s\S]*?<!-- \/wsg:advisor -->\n/, ''));
@@ -2387,7 +2387,7 @@ const cfg = { WS_ROOT: wsRoot, WSG_GLOBAL_MEMORY: '', WSG_PARENT_CONTEXT: '' };
     });
     fs.writeFileSync(path.join(ep, 'CLAUDE.md'), epClaude);
     fs.writeFileSync(path.join(ep, 'tasks.md'), tasksMd);
-    fs.writeFileSync(path.join(ep, 'tasks.md'), tasksMd.replace('- `cart/`\n', '- `gone/`\n'));
+    fs.writeFileSync(path.join(ep, 'tasks.md'), tasksMd.replace(/- `cart\/`[^\n]*\n/, '- `gone/`\n'));
     const d2 = dryRun(['refresh', '--dry-run', '--ws', ep], { env });
     const r2 = wsg(['refresh', '--ws', ep], { env });
     it('an edit inside the tasks block: listed, then rendered back', () => {
@@ -3491,7 +3491,7 @@ const cfg = { WS_ROOT: wsRoot, WSG_GLOBAL_MEMORY: '', WSG_PARENT_CONTEXT: '' };
     it('a task with an unknown status stays a task of its epic', () => {
       assert.deepStrictEqual(W.childrenOf(stEpic).map((c) => path.basename(c.ws)), ['odd']);
       assert.strictEqual(wsg(['refresh', '--ws', stEpic]).code, 0);
-      assert.match(fs.readFileSync(path.join(stEpic, 'tasks.md'), 'utf8'), /`odd\/` ACME-123/);
+      assert.match(fs.readFileSync(path.join(stEpic, 'tasks.md'), 'utf8'), /`odd\/` TASK-0001 ACME-123/);
     });
     fs.rmSync(stEpic, { recursive: true, force: true });
     setState(wsS, (st) => { st.status = 'open'; });
@@ -5165,7 +5165,7 @@ const cfg = { WS_ROOT: wsRoot, WSG_GLOBAL_MEMORY: '', WSG_PARENT_CONTEXT: '' };
     const run = (args, opts = {}) => wsg(['new', ...args], { env, ...opts, env: { ...env, ...(opts.env || {}) } });
     const doc = (r) => { try { return JSON.parse(r.out); } catch { return null; } };
     const VERSION = require(path.join(ROOT, 'package.json')).version;
-    const RESULT_KEYS = ['workspace', 'kind', 'slug', 'title', 'epic', 'ticket', 'ticketText', 'status', 'noCode', 'spec', 'description', 'sources', 'launched'];
+    const RESULT_KEYS = ['workspace', 'kind', 'slug', 'title', 'epic', 'ticket', 'ticketText', 'code', 'status', 'noCode', 'spec', 'description', 'sources', 'launched'];
     const SOURCE_KEYS = ['name', 'mode', 'path', 'workspacePath', 'branch', 'base', 'target', 'verify', 'note', 'carry', 'cloneNm', 'from', 'task'];
     const envelope = (r, what) => {
       const j = doc(r);
@@ -5199,7 +5199,7 @@ const cfg = { WS_ROOT: wsRoot, WSG_GLOBAL_MEMORY: '', WSG_PARENT_CONTEXT: '' };
       const j = envelope(dry, 'dry');
       assert.deepStrictEqual([j.ok, j.dryRun], [true, true]);
       assert.deepStrictEqual(j.result, { workspace: path.join(root, 'first'), kind: 'task', slug: 'first', title: 'First task',
-        epic: null, ticket: 'ACME-123', ticketText: 'ACME-123', status: 'open', noCode: false, spec: false, description: null, sources: [], launched: false });
+        epic: null, ticket: 'ACME-123', ticketText: 'ACME-123', code: null, status: 'open', noCode: false, spec: false, description: null, sources: [], launched: false });
       assert.ok(!fs.existsSync(path.join(root, 'first')));
     });
     // One rule for the ticket: the key parsed from what was given, or null; the text as given.
@@ -5508,7 +5508,7 @@ const cfg = { WS_ROOT: wsRoot, WSG_GLOBAL_MEMORY: '', WSG_PARENT_CONTEXT: '' };
     const root = path.join(tmp, 'list-root');
     const env = { WS_ROOT: root };
     const VERSION = require(path.join(ROOT, 'package.json')).version;
-    const ENTRY_KEYS = ['slug', 'kind', 'path', 'title', 'description', 'ticket', 'status', 'closed', 'archived', 'noCode', 'spec', 'checklist', 'forEpicPending', 'created', 'epic',
+    const ENTRY_KEYS = ['slug', 'kind', 'path', 'title', 'description', 'ticket', 'code', 'status', 'closed', 'archived', 'noCode', 'spec', 'checklist', 'forEpicPending', 'created', 'epic',
       'wave', 'blocked', 'started', 'waitingFor', 'queue', 'moved', 'legacy', 'problems', 'extraDirs', 'sources', 'archivedSources', 'tasks', 'trackerTasks'];
     const listJson = (extra = {}) => {
       const r = wsg(['list', '--json'], { env: { ...env, ...extra } });
@@ -5654,8 +5654,8 @@ const cfg = { WS_ROOT: wsRoot, WSG_GLOBAL_MEMORY: '', WSG_PARENT_CONTEXT: '' };
     it('the plain tree: a line per workspace, the tasks indented, markers and problems', () => {
       const lines = plain.out.split('\n');
       assert.ok(lines.includes('shop (epic) — Shop epic'), plain.out);
-      assert.ok(lines.includes('  pay [done 2026-11-10] ACME-7 — Pay flow (For the epic in notes.md not merged yet)'), plain.out);
-      assert.ok(lines.includes('  refund [review]'), plain.out);
+      assert.ok(lines.includes('  pay [done 2026-11-10] TASK-0001 ACME-7 — Pay flow (For the epic in notes.md not merged yet)'), plain.out);
+      assert.ok(lines.includes('  refund [review] TASK-0002'), plain.out);
       assert.ok(lines.includes('fresh'), plain.out);
       assert.ok(lines.includes('release [blocked]'), plain.out);
       assert.ok(lines.includes('old (wsg 0.1: no .claude/wsg.json)'), plain.out);
@@ -5850,8 +5850,8 @@ const cfg = { WS_ROOT: wsRoot, WSG_GLOBAL_MEMORY: '', WSG_PARENT_CONTEXT: '' };
       assert.strictEqual(toReview.code, 0, toReview.all);
       const j = envelope(toReview, 'status');
       assert.deepStrictEqual([j.result.changed, j.result.tasksMdUpdated, j.result.sources[0].dirty, j.result.sources[0].unpushed], [true, true, null, null]);
-      assert.match(tasksBlock(), /^- `pay\/` — Pay flow \[review\]$/m);
-      assert.match(tasksBlock(), /^- `cart\/`$/m);
+      assert.match(tasksBlock(), /^- `pay\/` TASK-0001 — Pay flow \[review\]$/m);
+      assert.match(tasksBlock(), /^- `cart\/` TASK-0002$/m);
     });
     const toDone = wsg(['close', 'shop/pay', '--json'], { env });
     it('close: done, today\'s date, [done date] in the block', () => {
@@ -5859,7 +5859,7 @@ const cfg = { WS_ROOT: wsRoot, WSG_GLOBAL_MEMORY: '', WSG_PARENT_CONTEXT: '' };
       const j = envelope(toDone, 'close');
       assert.deepStrictEqual([j.result.status, j.result.previous, j.result.closed, j.result.tasksMdUpdated], ['done', 'review', today, true]);
       assert.deepStrictEqual([stateOf(pay).status, stateOf(pay).closed], ['done', today]);
-      assert.match(tasksBlock(), new RegExp(`^- \`pay/\` — Pay flow \\[done ${today}\\]$`, 'm'));
+      assert.match(tasksBlock(), new RegExp(`^- \`pay/\` TASK-0001 — Pay flow \\[done ${today}\\]$`, 'm'));
     });
     it('a clean worktree, nothing ahead of its base: dirty [], unpushed 0, no warning', () => {
       const j = envelope(toDone, 'close');
@@ -5881,7 +5881,7 @@ const cfg = { WS_ROOT: wsRoot, WSG_GLOBAL_MEMORY: '', WSG_PARENT_CONTEXT: '' };
     it('done -> open: closed dropped, the marker gone', () => {
       assert.strictEqual(reopen.code, 0, reopen.all);
       assert.ok(!('closed' in stateOf(pay)));
-      assert.match(tasksBlock(), /^- `pay\/` — Pay flow$/m);
+      assert.match(tasksBlock(), /^- `pay\/` TASK-0001 — Pay flow$/m);
     });
 
     // Dry runs: the plan, and nothing written.
@@ -6115,7 +6115,7 @@ const cfg = { WS_ROOT: wsRoot, WSG_GLOBAL_MEMORY: '', WSG_PARENT_CONTEXT: '' };
 
     // A sibling whose state does not read: its line goes from the block, with a warning.
     run(['new', 'zbroken', '--epic', 'shop', '--sources', 'none', '--no-launch']);
-    it('(the sibling is listed before its state breaks)', () => assert.match(tasksBlock(), /^- `zbroken\/`$/m));
+    it('(the sibling is listed before its state breaks)', () => assert.match(tasksBlock(), /^- `zbroken\/` TASK-0003$/m));
     fs.writeFileSync(stateFile(path.join(shop, 'zbroken')), '{');
     const sibPlain = wsg(['status', 'shop/cart', 'review'], { env });
     const sibJ = wsg(['status', 'shop/cart', 'open', '--json'], { env });
@@ -6158,7 +6158,7 @@ const cfg = { WS_ROOT: wsRoot, WSG_GLOBAL_MEMORY: '', WSG_PARENT_CONTEXT: '' };
     it('wsg close shop/done: the task named done, done', () => {
       const j = envelope(closeDone, 'close');
       assert.deepStrictEqual([closeDone.code, j.result.task, j.result.status, j.result.closed], [0, 'done', 'done', today]);
-      assert.match(tasksBlock(), new RegExp(`^- \`done/\` \\[done ${today}\\]$`, 'm'));
+      assert.match(tasksBlock(), new RegExp(`^- \`done/\` TASK-\\d{4} \\[done ${today}\\]$`, 'm'));
     });
 
     // An epic without tasks.md, a task without notes.md.
