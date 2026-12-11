@@ -502,13 +502,13 @@ A result:
 | `task` | `{slug, status, archived}` of the task the record is in; `null` for the epic's own files. `status` is the task's status as its state holds it (`open`, `review`, `done`, `archived`, ...), `null` when its state does not read. Where the record is, never evidence for it |
 | `date` | the first `YYYY-MM-DD` of the record, else of its nearest heading; `null` without one |
 | `score` | the ranking score, comparable only within one search |
-| `excerpt` | up to 3 lines and 280 characters of the record: the lines with the most words of the query |
+| `excerpt` | up to 3 lines and 280 characters of the record: the lines with the most words of the query, in their order; the best line gets its room first, and a long line is cut around its first word of the query, `...` where text was cut |
 | `evidence` | what the record itself cites, at most 8: commit hashes in backticks and `file:line` references first, then URLs, then PRs and issues (`#12`; `shop #12` or `PR #12` when the word before names what it is of: `PR`, `MR`, `pull`, `issue`, a source of the workspace, or a capitalised or identifier-like word) |
-| `supersedes` | `false`, or `{path}`: the record says it supersedes or replaces another, in the file it names in backticks, else its own |
-| `superseded` | the record says it was superseded, replaced or is outdated, or its file's frontmatter has `status: deprecated` or `superseded_by` |
-| `replacedBy` | what replaces it: an absolute path, a URL, or the frontmatter's `superseded_by` as written; `null` when not named |
-| `mergedTo` | for a `merged` record, the files named by the nearest "To `...`" line above it in its section, absolute; `[]` otherwise |
-| `also` | `[{path, line}]`, at most 2: records of other files that repeat this one, left out of `results`. Two records repeat each other when 70% of the smaller one's words are in the larger, the smaller has at least 5 words and at least half as many as the larger; the words of their text, not their headings |
+| `supersedes` | `false`, or `{path}`: the record says it supersedes or replaces another, in the file it names in backticks (a `.claude/...` path is the epic's first), else its own |
+| `superseded` | the record says "superseded by" (not after "not", "never" or "n't"), or "replaced by" followed by a Markdown link, a URL, or a path in backticks (with a `/` or `.md`), or its file's frontmatter has `status: deprecated` or `superseded_by` |
+| `replacedBy` | what replaces it: an absolute path (a `.claude/...` path is the epic's first), a URL, or the frontmatter's `superseded_by` as written; `null` when not named |
+| `mergedTo` | for a `merged` record, the files named by the nearest "To `...`" or "... -> `...`" line above it in its section, the epic's files first, absolute; `[]` otherwise |
+| `also` | `[{path, line}]`, at most 2: records of other files that repeat this one, left out of `results`. Two records repeat each other when 70% of the smaller one's words are in the larger, the smaller has at least 5 words and at least half as many as the larger, and both or neither say no (not, no, n't, не, нет ...); the words of their text, not their headings |
 
 ```json
 {
