@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.9.19](https://github.com/korbutds/wsg/compare/v0.9.18...v0.9.19) (2026-12-11)
+
+
+### Features
+
+* **stage:** keep a task's current stage in wsg (wsg stage current) ([#40](https://github.com/korbutds/wsg/issues/40)) ([d43a3cd](https://github.com/korbutds/wsg/commit/d43a3cd9fd485595d78f022e7ebc2001b77d8323))
+
 ## [0.9.18](https://github.com/korbutds/wsg/compare/v0.9.17...v0.9.18) (2026-12-11)
 
 
