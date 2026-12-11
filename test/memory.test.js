@@ -237,6 +237,12 @@ console.log('\nlinear time on hostile text');
   fast('backtick runs with a comment', () => M.prepare(`<!-- -->${'` `` '.repeat(50000)}`));
   fast('tokens of separators', () => M.tokenize(`a${'-'.repeat(100000)}b`));
   fast('a placeholder-like line of spaces', () => M.chunk(`${' '.repeat(100000)}x`, { path: '/x' }));
+  {
+    const rec = (text) => ({ path: '/a/1.md', line: 1, endLine: 1, heading: ['N'], text, lines: [{ n: 1, text }], class: 'note', task: null, date: null });
+    fast('replaced by and an unclosed backtick of 80000 /', () => M.rank([rec(`walrus replaced by \`${'/'.repeat(80000)}`)], 'walrus'));
+    fast('replaced by and an unclosed backtick of a/ x 40000', () => M.rank([rec(`walrus replaced by \`${'a/'.repeat(40000)}`)], 'walrus'));
+    fast('replaced by [ x 20000', () => M.rank([rec(`walrus ${'replaced by ['.repeat(20000)}`)], 'walrus'));
+  }
 }
 
 console.log('\nevidence');
@@ -293,6 +299,47 @@ console.log('\nranking on records');
   it('a question of stop words only is searched with them', () => {
     const r = M.rank([rec('/a/1.md', 'To be or not to be'), rec('/a/2.md', 'walrus')], 'to be').results;
     assert.deepStrictEqual(r.map((x) => x.path), ['/a/1.md']);
+  });
+  it('superseded: only an explicit replacement', () => {
+    const marked = (text) => M.rank([rec('/a/1.md', `walrus ${text}`)], 'walrus').results[0].superseded;
+    for (const t of ['notifications are replaced by id', 'ничего не заменено', 'status: outdated', 'the pitfall above is outdated',
+      'obsolete builds are removed', 'устарело', 'вариант отброшен (заменено этим решением)',
+      'replaced by `id`', 'replaced by [1]', 'not superseded by anything', 'never superseded by anything',
+      'isn’t superseded by anything', "isn't superseded by anything"]) assert.strictEqual(marked(t), false, t);
+    for (const t of ['superseded by the cause above', 'replaced by `knowledge.md`', 'replaced by [the rule](rules.md)']) {
+      assert.strictEqual(marked(t), true, t);
+    }
+  });
+  it('a record and its negation are no twins', () => {
+    const r = M.rank([rec('/a/1.md', '- ACME coupons are enabled for shop baskets at checkout'),
+      rec('/a/2.md', '- ACME coupons are not enabled for shop baskets at checkout')], 'coupons').results;
+    assert.strictEqual(r.length, 2);
+    const ru = M.rank([rec('/a/1.md', '- Купоны ACME включены для корзин магазина на кассе'),
+      rec('/a/2.md', '- Купоны ACME не включены для корзин магазина на кассе')], 'купоны').results;
+    assert.strictEqual(ru.length, 2);
+    const curly = M.rank([rec('/a/1.md', '- ACME coupons are enabled for shop baskets at checkout'),
+      rec('/a/2.md', '- ACME coupons aren’t enabled for shop baskets at checkout')], 'coupons').results;
+    assert.strictEqual(curly.length, 2);
+  });
+  it('a number sign or a flag is no negation: the repeat still folds', () => {
+    const r = M.rank([rec('/a/1.md', '- ACME coupons are enabled for shop baskets at checkout'),
+      rec('/a/2.md', '- ACME coupons are enabled for shop baskets at checkout (no. 5, --no-verify)')], 'coupons').results;
+    assert.strictEqual(r.length, 1);
+  });
+  it('the excerpt keeps the line with the hit: the best line first, a long line cut around it', () => {
+    const lines = (text) => ({ ...rec('/a/1.md', text), lines: text.split('\n').map((t, i) => ({ n: i + 1, text: t })) });
+    const long = `ACME ${'basket courier label '.repeat(20)}walrus coupons end.`;
+    const a = M.rank([lines(long)], 'walrus').results[0].excerpt;
+    assert.match(a, /walrus/);
+    assert.ok(a.length <= 280, a.length);
+    const b = M.rank([lines([`${'basket '.repeat(40)}`, `${'courier '.repeat(40)}`, 'the walrus line'].join('\n'))], 'walrus').results[0].excerpt;
+    assert.match(b, /the walrus line/);
+    assert.ok(b.length <= 280, b.length);
+    for (const [q, word] of [['item', 'addItem'], ['restore', 'txnAddRestore']]) {
+      const c = M.rank([lines(`ACME ${'basket courier label '.repeat(20)}then cart.${word} fails.`)], q).results[0].excerpt;
+      assert.match(c, new RegExp(word), q);
+      assert.ok(c.length <= 280, c.length);
+    }
   });
   it('replaces nothing, заменяется: no mark', () => {
     const r = M.rank([rec('/a/1.md', 'The walrus cache replaces nothing.'), rec('/a/2.md', 'Кэш walrus заменяется позже.')], 'walrus').results;
@@ -359,6 +406,16 @@ console.log('\nranking on records');
     'To `decisions.md` (Delivery).',
     '',
     '- Couriers pick up twice a day. 2026-12-06.',
+    '',
+  ].join('\n'));
+  // A merge into the epic's rule: the task has its own generated copy of that rule.
+  append(payNotes, [
+    '',
+    '### Merged into the epic 2026-12-07',
+    '',
+    'Gateway keys -> `.claude/rules/api.md`.',
+    '',
+    '- Gateway retries need idempotency keys. 2026-12-07.',
     '',
   ].join('\n'));
   // A record that names what it supersedes, and one that names what replaced it.
@@ -520,6 +577,11 @@ console.log('\nranking on records');
     it('each merged record: the nearest To line above it', () => {
       assert.deepStrictEqual(search(['parcel', 'lockers'], { cwd: shop }).results[0].mergedTo, [knowledge]);
       assert.deepStrictEqual(search(['couriers', 'pick'], { cwd: shop }).results[0].mergedTo, [path.join(shop, 'decisions.md')]);
+    });
+    it('a merge into a rule names the epic\'s rule, not the task\'s copy; "->" lines count', () => {
+      const r = search(['gateway', 'idempotency', 'keys'], { cwd: shop }).results;
+      assert.strictEqual(r[0].path, payNotes);
+      assert.deepStrictEqual(r[0].mergedTo, [path.join(shop, '.claude', 'rules', 'api.md')]);
     });
     it('supersedes a file it names; replacedBy from the text', () => {
       const r = search(['basket', 'totals', 'round'], { cwd: shop }).results;
