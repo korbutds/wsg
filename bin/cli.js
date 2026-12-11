@@ -1042,6 +1042,8 @@ async function statusCommand(given, value, flags, needTask) {
     previous: plan.previous,
     closed: plan.closed,
     archived: W.archivedOn(state),
+    // The task's stage (wsg stage current): a status never changes it.
+    stage: W.stageOf(state),
     changed: plan.changed,
     forEpicPending: plan.forEpicPending,
     checklist: plan.checklist,
@@ -2248,6 +2250,7 @@ async function cmdStage(args) {
   const [verb, ...options] = args;
   const name = `stage ${verb}`;
   if (!hasOwn(FLAGS, name)) invalid(t('cli.unknownCommand', { cmd: name }));
+  if (verb === 'current') return stageCurrent(options);
   const { flags, pos } = parse(options, FLAGS[name], 1);
   const workspace = pos.length || flags['--scope'] !== 'global' ? targetWs(pos[0]) : null;
   if (workspace?.legacy) invalid(t('cli.legacyWorkspace', { ws: workspace.ws }));
@@ -2260,6 +2263,77 @@ async function cmdStage(args) {
     if (e.busy) die(e.message, INVALID, 'busy');
     if (e.invalid) invalid(e.message);
     throw e;
+  }
+}
+
+// `wsg stage current <task> [stage]`: a task's current stage (lib/workspace.js TASK_STAGES), kept in
+// its state as "stage". Named as wsg status names a task; read without a value, set with one under
+// the task's lock alone: the epic's tasks.md does not show it. Independent of the status.
+async function stageCurrent(options) {
+  const { flags, pos } = parse(options, FLAGS['stage current'], 2);
+  const [given, value] = pos;
+  if (!given) invalid(t('cli.stageTask'));
+  const W = lib('workspace');
+  if (value !== undefined && !W.TASK_STAGES.includes(value)) invalid(t('cli.badStage', { value, list: W.TASK_STAGES.join(', ') }));
+  const found = targetWs(given);
+  if (found.legacy) invalid(t('cli.legacyWorkspace', { ws: found.ws }));
+  const ws = fs.realpathSync(found.ws);
+  currentWs = ws;
+  // The path the result gives, as wsg status gives it.
+  const asGiven = path.resolve(found.ws);
+  const shownWs = fs.lstatSync(asGiven).isSymbolicLink() ? ws : asGiven;
+  const setting = value !== undefined;
+  const readState = () => {
+    let st;
+    try {
+      st = W.readState(ws);
+    } catch (e) {
+      return invalid(e.message);
+    }
+    if (st.kind === 'epic') invalid(t('cli.stageEpic', { ws }));
+    if (setting && W.isArchived(st)) invalid(t('cli.stageArchived', { ws }));
+    return st;
+  };
+  let state = readState();
+  const dryRun = !!flags['--dry-run'];
+  const json = J.active();
+  const ui = lib('ui');
+  let release = null;
+  try {
+    // A dry run and a read change nothing and take no lock; a write reads the state again under it.
+    if (setting && !dryRun) {
+      release = lock(ws);
+      state = readState();
+    }
+    const previous = W.stageOf(state);
+    const changed = setting && previous !== value;
+    if (changed && !dryRun) lib('generate').writeOwned(ws, W.STATE_FILE, W.stateJson({ ...state, stage: value }));
+    const result = {
+      workspace: shownWs,
+      task: path.basename(ws),
+      epic: state.epic ? state.epic.slug : null,
+      stage: setting ? value : previous,
+      previous,
+      changed,
+    };
+    const problem = W.stageProblem(state);
+    const warnings = problem ? [problem] : [];
+    if (json) return J.succeed(result, { warnings });
+    for (const w of warnings) process.stderr.write(`wsg: ${w}\n`);
+    if (!setting) {
+      // The stage alone on stdout, for a script.
+      process.stdout.write(`${previous ?? t('cli.stageNone')}\n`);
+      return 0;
+    }
+    if (dryRun) {
+      process.stdout.write(`${JSON.stringify(result, null, 2)}\n`);
+      return 0;
+    }
+    if (!changed) ui.ok(t('cli.stageSame', { task: result.task, stage: value }));
+    else ui.head(t('cli.stageSet', { task: result.task, previous: previous ?? t('cli.stageNone'), stage: value }));
+    return 0;
+  } finally {
+    if (release) release();
   }
 }
 
