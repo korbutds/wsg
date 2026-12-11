@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.9.18](https://github.com/korbutds/wsg/compare/v0.9.17...v0.9.18) (2026-12-11)
+
+
+### Features
+
+* **lang:** write human-facing files in the interface language ([#38](https://github.com/korbutds/wsg/issues/38)) ([ea33e1c](https://github.com/korbutds/wsg/commit/ea33e1cd83dc2b8a806cb3adcfd2846ad12dd5e0))
+
 ## [0.9.17](https://github.com/korbutds/wsg/compare/v0.9.16...v0.9.17) (2026-12-11)
 
 
