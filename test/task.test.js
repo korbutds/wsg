@@ -486,7 +486,7 @@ process.on('exit', () => {
     });
     const setup = wsg(['guide', 'setup']).out;
     it('the setup guide fills checklist.md from the Definition of done', () => {
-      assert.match(setup, /Then write `checklist\.md` from it \(a task\s+with spec stages builds it later, from the spec — see below\): one\s+`- \[ \]` line per verifiable item/);
+      assert.match(setup, /Then write `checklist\.md` from it, in the\s+language of the `language` block \(Ground rules\); a task with spec stages builds it later, from\s+the spec — see below\. One\s+`- \[ \]` line per verifiable item/);
       assert.match(setup.replace(/\s+/g, ' '), /it is built at the end of stage 1, from the spec's acceptance criteria, after the owner's "ok" on the spec; stage 4 is the checklist review/);
       assert.match(setup.replace(/\s+/g, ' '), /With `wsg team`, the team workflow writes the sections of `plan\.md` it owns/);
     });

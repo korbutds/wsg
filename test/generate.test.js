@@ -1081,9 +1081,10 @@ process.on('exit', () => {
       repos: [{ name: 'docs', path: docs, mode: 'link', branch: '', base: '', target: '—', verify: '', note: '', carry: [], cloneNm: false }] }, cfg));
     it('notes.md gets the first-session translation task', () =>
       assert.match(fs.readFileSync(path.join(rw, 'notes.md'), 'utf8'), /First-session task — translate into English/));
-    it('the task covers every file the title lands in, not a list of sections', () => {
+    it('the task covers every file an answer lands in, not a list of sections, and leaves the title', () => {
       const notes = fs.readFileSync(path.join(rw, 'notes.md'), 'utf8');
-      assert.match(notes, /the title is repeated/);
+      assert.doesNotMatch(notes, /the title is repeated/);
+      assert.match(notes, /Leave the task title as it is\./);
       assert.match(notes, /\.claude\/skills\//);
       assert.match(notes, /Continue with: first session — translate the workspace files into English/);
     });
@@ -1097,6 +1098,8 @@ process.on('exit', () => {
       assert.ok(T.hasForeignText({ ...base, title: 'T', links: ['Спека | https://x'], repos: [] }));
       assert.ok(T.hasForeignText({ ...base, title: 'T', repos: [{ note: 'брифы' }] }));
     });
+    it('a Russian title alone does not count: it is in the interface language', () =>
+      assert.ok(!T.hasForeignText({ ...base, title: 'Обновление токена', repos: [] })));
     it('a verification command does not count', () =>
       assert.ok(!T.hasForeignText({ ...base, title: 'T', repos: [{ note: '', verify: 'echo привет' }] })));
   }

@@ -515,17 +515,25 @@ const cfg = { WS_ROOT: wsRoot, WSG_GLOBAL_MEMORY: '', WSG_PARENT_CONTEXT: '' };
     });
     it('an epic with a ticket gets no such warning', () =>
       assert.doesNotMatch(wsg(['check', ep], { env }).out, /no ticket yet/));
-    it('a title in another language: the translation task names the epic files', () => {
+    it('a title in another language: no translation task, for an epic or a task', () => {
       const n = wsg(['new', 'ru-epic', '--kind', 'epic', '--title', 'Оплата', '--no-launch'], { env });
       assert.strictEqual(n.code, 0, n.all);
-      const notes = fs.readFileSync(path.join(epicRoot, 'ru-epic', 'notes.md'), 'utf8');
+      assert.doesNotMatch(fs.readFileSync(path.join(epicRoot, 'ru-epic', 'notes.md'), 'utf8'), /translate into English/);
+      const k = wsg(['new', 'ru-task', '--title', 'Оплата', '--no-launch'], { env });
+      assert.strictEqual(k.code, 0, k.all);
+      assert.doesNotMatch(fs.readFileSync(path.join(epicRoot, 'ru-task', 'notes.md'), 'utf8'), /translate into English/);
+    });
+    // The answers come from the setup (generate.run): the template is what writes them.
+    const T = require(path.join(ROOT, 'lib', 'templates.js'));
+    const ruAnswer = { title: 'Оплата', problem: ['Оплата падает на втором шаге.'] };
+    it('an answer in another language: the translation task names the epic files', () => {
+      const notes = T.notesMd({ ...ruAnswer, kind: 'epic', slug: 'ru-epic' });
+      assert.match(notes, /First-session task — translate into English/);
       assert.match(notes, /CLAUDE\.md, AGENTS\.md, README\.md, notes\.md, knowledge\.md, tasks\.md, decisions\.md, \.claude\/rules\//);
       assert.doesNotMatch(notes, /journal\.md/);
     });
-    it('a task keeps its own list', () => {
-      wsg(['new', 'ru-task', '--title', 'Оплата', '--no-launch'], { env });
-      assert.match(fs.readFileSync(path.join(epicRoot, 'ru-task', 'notes.md'), 'utf8'), /README\.md, notes\.md, \.claude\/rules\//);
-    });
+    it('a task keeps its own list', () =>
+      assert.match(T.notesMd({ ...ruAnswer, kind: 'task', slug: 'ru-task' }), /README\.md, notes\.md, \.claude\/rules\//));
     it('the advisor block deleted by hand comes back after the whole sentence, with no version claimed', () => {
       const dir = path.join(epicRoot, 'no-ticket');
       const file = path.join(dir, 'AGENTS.md');
@@ -4018,10 +4026,18 @@ const cfg = { WS_ROOT: wsRoot, WSG_GLOBAL_MEMORY: '', WSG_PARENT_CONTEXT: '' };
 
     wsg(['new', 'ru-title', '--title', 'Обновление токена', '--no-launch']);
     const ruWs = path.join(wsRoot, 'ru-title');
-    it('a title in another language: AGENTS.md and notes.md agree on the translation task', () => {
-      assert.match(fs.readFileSync(path.join(ruWs, 'AGENTS.md'), 'utf8'), /kept in English.*\n.*see "Continue with" in `notes\.md`/);
+    it('a title in another language: neither AGENTS.md nor notes.md asks for a translation', () => {
+      assert.doesNotMatch(fs.readFileSync(path.join(ruWs, 'AGENTS.md'), 'utf8'), /kept in English/);
       const notes = fs.readFileSync(path.join(ruWs, 'notes.md'), 'utf8');
       assert.match(notes, /Setup not finished/);
+      assert.doesNotMatch(notes, /translate/);
+    });
+    it('an answer in another language: AGENTS.md and notes.md agree on the translation task', () => {
+      const T = require(path.join(ROOT, 'lib', 'templates.js'));
+      const a = { kind: 'task', slug: 'ru-why', title: 'Обновление токена', problem: ['Токен не обновляется.'] };
+      const agents = T.agentsMd(a, { state: { kind: 'task', slug: 'ru-why', sources: [] }, ws: path.join(wsRoot, 'ru-why'), hasAgentsMd: () => false, hasClaudeMd: () => false });
+      assert.match(agents, /kept in English.*\n.*see "Continue with" in `notes\.md`/);
+      const notes = T.notesMd(a);
       assert.match(notes, /Continue with: .*translate/);
       assert.match(notes, /First-session task — translate into English/);
     });

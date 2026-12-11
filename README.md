@@ -581,9 +581,13 @@ To bypass the setting once: `ws <slug> --claude`, `ws <slug> --codex` or `ws <sl
 
 **Language.** The messages of `wsg` itself and `ws` speak English or Russian: `WSG_LANG` in the
 config, otherwise the locale (`ws` picks a change up in a new terminal). The `wsg check` report
-stays English. Workspace files are always English — agents work best with it, and it costs fewer
-tokens. In the setup dialogue you answer in any language; the agent translates into English and
-shows you the text before writing it.
+stays English. The files for agents (`AGENTS.md`, rules, `notes.md`, knowledge) are always English —
+agents work best with it, and it costs fewer tokens. What a person reads — the task title, the items
+of `checklist.md`, `spec.md`, `plan.md`, `description.md` — is written in `WSG_LANG`: a task keeps
+the language it was made in, and the `language` block of its `AGENTS.md` tells the agent so. `wsg`
+writes only the headings of those files; the text is the agent's. In the setup dialogue you answer
+in any language; the agent translates what goes into the agents' files into English and shows you
+the text before writing it.
 
 ## Limitations
 
