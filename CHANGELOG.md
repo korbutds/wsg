@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.9.16](https://github.com/korbutds/wsg/compare/v0.9.15...v0.9.16) (2026-12-11)
+
+
+### Bug Fixes
+
+* **mcp:** let Codex turn off a global server named like a Claude-only epic server ([#34](https://github.com/korbutds/wsg/issues/34)) ([3afe9a9](https://github.com/korbutds/wsg/commit/3afe9a95709a4b4ebe69a17a62378758b0d0e190))
+
 ## [0.9.15](https://github.com/korbutds/wsg/compare/v0.9.14...v0.9.15) (2026-12-10)
 
 
