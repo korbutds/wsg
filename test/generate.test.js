@@ -1006,10 +1006,16 @@ process.on('exit', () => {
     } finally { console.log = log; process.stderr.write = err; }
     i18n.init('en');
     it('with ru the progress is printed in Russian', () => assert.match(printed.join('\n'), /Создаю/));
-    it('with ru the workspace files have no Russian', () => {
+    it('with ru the files for agents have no Russian', () => {
       for (const f of ['CLAUDE.md', 'AGENTS.md', 'README.md', 'notes.md', '.claude/rules/docs.md', '.learnings/LEARNINGS.md', '.learnings/ERRORS.md']) {
         assert.doesNotMatch(fs.readFileSync(path.join(wr, f), 'utf8'), /[Ѐ-ӿ]/, f);
       }
+    });
+    it('with ru the headings a person reads are Russian, and the task keeps ru', () => {
+      assert.strictEqual(fs.readFileSync(path.join(wr, 'checklist.md'), 'utf8').split('\n')[0], '# Чек-лист: English title');
+      assert.strictEqual(fs.readFileSync(path.join(wr, 'plan.md'), 'utf8').split('\n')[0], '# План: English title');
+      assert.strictEqual(JSON.parse(fs.readFileSync(path.join(wr, '.claude', 'wsg.json'), 'utf8')).lang, 'ru');
+      assert.match(fs.readFileSync(path.join(wr, 'AGENTS.md'), 'utf8'), /<!-- wsg:language -->\nWhat a person reads is written in Russian/);
     });
 
     const cfgFile = path.join(tmp, 'lang-config');
@@ -1075,9 +1081,10 @@ process.on('exit', () => {
       repos: [{ name: 'docs', path: docs, mode: 'link', branch: '', base: '', target: '—', verify: '', note: '', carry: [], cloneNm: false }] }, cfg));
     it('notes.md gets the first-session translation task', () =>
       assert.match(fs.readFileSync(path.join(rw, 'notes.md'), 'utf8'), /First-session task — translate into English/));
-    it('the task covers every file the title lands in, not a list of sections', () => {
+    it('the task covers every file an answer lands in, not a list of sections, and leaves the title', () => {
       const notes = fs.readFileSync(path.join(rw, 'notes.md'), 'utf8');
-      assert.match(notes, /the title is repeated/);
+      assert.doesNotMatch(notes, /the title is repeated/);
+      assert.match(notes, /Leave the task title as it is\./);
       assert.match(notes, /\.claude\/skills\//);
       assert.match(notes, /Continue with: first session — translate the workspace files into English/);
     });
@@ -1091,6 +1098,8 @@ process.on('exit', () => {
       assert.ok(T.hasForeignText({ ...base, title: 'T', links: ['Спека | https://x'], repos: [] }));
       assert.ok(T.hasForeignText({ ...base, title: 'T', repos: [{ note: 'брифы' }] }));
     });
+    it('a Russian title alone does not count: it is in the interface language', () =>
+      assert.ok(!T.hasForeignText({ ...base, title: 'Обновление токена', repos: [] })));
     it('a verification command does not count', () =>
       assert.ok(!T.hasForeignText({ ...base, title: 'T', repos: [{ note: '', verify: 'echo привет' }] })));
   }
