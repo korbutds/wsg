@@ -1006,10 +1006,16 @@ process.on('exit', () => {
     } finally { console.log = log; process.stderr.write = err; }
     i18n.init('en');
     it('with ru the progress is printed in Russian', () => assert.match(printed.join('\n'), /Создаю/));
-    it('with ru the workspace files have no Russian', () => {
+    it('with ru the files for agents have no Russian', () => {
       for (const f of ['CLAUDE.md', 'AGENTS.md', 'README.md', 'notes.md', '.claude/rules/docs.md', '.learnings/LEARNINGS.md', '.learnings/ERRORS.md']) {
         assert.doesNotMatch(fs.readFileSync(path.join(wr, f), 'utf8'), /[Ѐ-ӿ]/, f);
       }
+    });
+    it('with ru the headings a person reads are Russian, and the task keeps ru', () => {
+      assert.strictEqual(fs.readFileSync(path.join(wr, 'checklist.md'), 'utf8').split('\n')[0], '# Чек-лист: English title');
+      assert.strictEqual(fs.readFileSync(path.join(wr, 'plan.md'), 'utf8').split('\n')[0], '# План: English title');
+      assert.strictEqual(JSON.parse(fs.readFileSync(path.join(wr, '.claude', 'wsg.json'), 'utf8')).lang, 'ru');
+      assert.match(fs.readFileSync(path.join(wr, 'AGENTS.md'), 'utf8'), /<!-- wsg:language -->\nWhat a person reads is written in Russian/);
     });
 
     const cfgFile = path.join(tmp, 'lang-config');

@@ -405,12 +405,19 @@ const cfg = { WS_ROOT: wsRoot, WSG_GLOBAL_MEMORY: '', WSG_PARENT_CONTEXT: '' };
     });
     it('rendering a fresh skeleton changes nothing', () =>
       assert.deepStrictEqual(generate.changedFiles(generate.computeRender(demo, W.readState(demo), null)), []));
-    it('the workspace is English whatever the UI language', () => {
-      const ru = wsg(['new', 'demo-ru', '--no-launch'], { env: { WSG_LANG: 'ru' } });
-      assert.match(ru.out, /Создан/);
+    const ruNew = wsg(['new', 'demo-ru', '--no-launch'], { env: { WSG_LANG: 'ru' } });
+    const demoRu = path.join(wsRoot, 'demo-ru');
+    it('the files for agents are English whatever the UI language', () => {
+      assert.match(ruNew.out, /Создан/);
       for (const f of ['AGENTS.md', 'README.md', 'notes.md', 'SETUP.md', 'CLAUDE.md']) {
-        assert.doesNotMatch(fs.readFileSync(path.join(wsRoot, 'demo-ru', f), 'utf8'), /[Ѐ-ӿ]/, f);
+        assert.doesNotMatch(fs.readFileSync(path.join(demoRu, f), 'utf8'), /[Ѐ-ӿ]/, f);
       }
+    });
+    it('what a person reads is in the UI language, and the task keeps it', () => {
+      assert.strictEqual(fs.readFileSync(path.join(demoRu, 'checklist.md'), 'utf8').split('\n')[0], '# Чек-лист: demo-ru');
+      assert.strictEqual(fs.readFileSync(path.join(demoRu, 'plan.md'), 'utf8').split('\n')[0], '# План: demo-ru');
+      assert.match(fs.readFileSync(path.join(demoRu, 'AGENTS.md'), 'utf8'), /<!-- wsg:language -->\n.*\bRussian\b.*\n<!-- \/wsg:language -->/);
+      assert.strictEqual(W.readState(demoRu).lang, 'ru');
     });
 
     const before = tree(wsRoot);

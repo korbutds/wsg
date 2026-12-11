@@ -51,7 +51,7 @@ const write = (ws, rel, body) => fs.writeFileSync(path.join(ws, rel), body);
 const noLock = (ws) => !fs.existsSync(path.join(ws, '.claude', 'wsg.lock'));
 const FILES = Object.keys(Q.TITLE_HEADINGS);
 const firstLine = (ws, rel) => read(ws, rel).toString('utf8').split('\n')[0];
-const heading = (slug, rel, title) => Q.TITLE_HEADINGS[rel](slug) + title;
+const heading = (slug, rel, title, lang = 'en') => Q.TITLE_HEADINGS[rel](slug, lang) + title;
 // Every file under a directory, as bytes and mtimes: what a command that writes nothing leaves as it is.
 const snapshot = (dir) => {
   const out = {};
@@ -499,6 +499,38 @@ process.on('exit', () => {
       assert.deepStrictEqual(fs.readFileSync(stateFile(pay)), oldState);
       assert.deepStrictEqual(read(ep, 'tasks.md'), oldTasks);
       assert.deepStrictEqual(FILES.map((rel) => read(pay, rel)), saved);
+    });
+  }
+
+  console.log('a task in Russian');
+  {
+    const ru = { env: { WSG_LANG: 'ru' } };
+    const r = wsg(['new', 'pay-ru', '--epic', 'shop', '--no-code', '--spec', '--no-launch'], ru);
+    assert.strictEqual(r.code, 0, r.all);
+    const ws = path.join(ep, 'pay-ru');
+    it('wsg new with ru writes each file of TITLE_HEADINGS with the Russian heading', () => {
+      for (const rel of FILES) assert.strictEqual(firstLine(ws, rel), heading('pay-ru', rel, 'pay-ru', 'ru'), rel);
+      assert.strictEqual(firstLine(ws, 'checklist.md'), '# Чек-лист: pay-ru');
+      assert.strictEqual(firstLine(ws, 'spec.md'), '# Спека: pay-ru');
+      assert.strictEqual(firstLine(ws, 'plan.md'), '# План: pay-ru');
+    });
+    it('wsg title, run in English, keeps the Russian headings', () => {
+      const t = wsg(['title', 'shop/pay-ru', 'Оплата счета']);
+      assert.strictEqual(t.code, 0, t.all);
+      assert.strictEqual(firstLine(ws, 'checklist.md'), '# Чек-лист: Оплата счета');
+      assert.strictEqual(firstLine(ws, 'spec.md'), '# Спека: Оплата счета');
+      assert.strictEqual(firstLine(ws, 'plan.md'), '# План: Оплата счета');
+      assert.strictEqual(readState(ws).title, 'Оплата счета');
+    });
+    const old = newTask('pay-old');
+    writeState(old, { ...readState(old), lang: 'ru' });
+    it('a task with lang ru and the old English headings is renamed too, its headings kept English', () => {
+      const t = wsg(['title', 'shop/pay-old', 'Старая оплата']);
+      assert.strictEqual(t.code, 0, t.all);
+      assert.doesNotMatch(t.all, /first line differs/);
+      assert.strictEqual(firstLine(old, 'checklist.md'), '# Checklist: Старая оплата');
+      assert.strictEqual(firstLine(old, 'spec.md'), '# Spec: Старая оплата');
+      assert.strictEqual(firstLine(old, 'plan.md'), '# Plan: Старая оплата');
     });
   }
 
