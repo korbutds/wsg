@@ -39,6 +39,16 @@ defaults the model string is a family name. Use `get --for-provider P [--for-age
 inspect the candidate agent’s model, level and their sources in `preview` alongside the selection.
 On reads, `--agent` is always the agent of the current session.
 
+A task also has a current stage, kept by wsg apart from its status:
+
+```sh
+wsg stage current shop/cart review
+wsg stage current shop/cart
+```
+
+Without a value it prints the stage, or `not set`. The stages of a task are `spec`, `plan`,
+`implementation`, `review` and `done`. `wsg list --json` and `wsg status --json` give it as `stage`.
+
 
 ## Why
 

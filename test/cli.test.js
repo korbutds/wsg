@@ -5532,7 +5532,7 @@ const cfg = { WS_ROOT: wsRoot, WSG_GLOBAL_MEMORY: '', WSG_PARENT_CONTEXT: '' };
     const env = { WS_ROOT: root };
     const VERSION = require(path.join(ROOT, 'package.json')).version;
     const ENTRY_KEYS = ['slug', 'kind', 'path', 'title', 'description', 'ticket', 'status', 'closed', 'archived', 'noCode', 'spec', 'checklist', 'forEpicPending', 'created', 'epic',
-      'wave', 'blocked', 'started', 'waitingFor', 'queue', 'moved', 'legacy', 'problems', 'extraDirs', 'sources', 'archivedSources', 'tasks', 'trackerTasks'];
+      'wave', 'blocked', 'started', 'stage', 'waitingFor', 'queue', 'moved', 'legacy', 'problems', 'extraDirs', 'sources', 'archivedSources', 'tasks', 'trackerTasks'];
     const listJson = (extra = {}) => {
       const r = wsg(['list', '--json'], { env: { ...env, ...extra } });
       let j = null;
@@ -5748,7 +5748,7 @@ const cfg = { WS_ROOT: wsRoot, WSG_GLOBAL_MEMORY: '', WSG_PARENT_CONTEXT: '' };
     const env = { WS_ROOT: root };
     const VERSION = require(path.join(ROOT, 'package.json')).version;
     const today = require(path.join(ROOT, 'lib', 'templates.js')).today();
-    const RESULT_KEYS = ['workspace', 'task', 'epic', 'status', 'previous', 'closed', 'archived', 'changed', 'forEpicPending', 'checklist', 'sources', 'tasksMdUpdated'];
+    const RESULT_KEYS = ['workspace', 'task', 'epic', 'status', 'previous', 'closed', 'archived', 'stage', 'changed', 'forEpicPending', 'checklist', 'sources', 'tasksMdUpdated'];
     const run = (args, opts = {}) => {
       const r = wsg(args, { env, ...opts });
       if (r.code !== 0) throw new Error(`${args.join(' ')}: ${r.all}`);
@@ -5801,7 +5801,7 @@ const cfg = { WS_ROOT: wsRoot, WSG_GLOBAL_MEMORY: '', WSG_PARENT_CONTEXT: '' };
       assert.strictEqual(readJ.code, 0, readJ.all);
       const j = envelope(readJ, 'status');
       assert.deepStrictEqual([j.ok, j.dryRun, j.error, j.warnings], [true, false, null, []]);
-      assert.deepStrictEqual(j.result, { workspace: pay, task: 'pay', epic: 'shop', status: 'open', previous: 'open', closed: null, archived: null, changed: false,
+      assert.deepStrictEqual(j.result, { workspace: pay, task: 'pay', epic: 'shop', status: 'open', previous: 'open', closed: null, archived: null, stage: null, changed: false,
         forEpicPending: false, checklist: { done: 0, total: 0 }, sources: [{ name: 'st-api', mode: 'worktree', branch: 'acme/pay', dirty: null, unpushed: null }], tasksMdUpdated: false });
     });
     setState(solo, {}, ['status']);

@@ -8,7 +8,7 @@ messages, a crash's stack). This file describes `schemaVersion` 1, as `lib/json.
 Commands that take `--json`: `new`, `add`, `remove`, `refresh`, `check`, `list`, `status`, `close`,
 `describe`, `wave`, `title`, `block`, `unblock`, `start`, `next`, `archive`, `unarchive`, `reorder`,
 `hide`, `move`, `promote`, `upgrade`, `context add`, `context note`, `context remove`, `context list`, `mcp add`, `mcp remove`,
-`mcp disable`, `mcp enable`, `mcp list`, `memory search`, `studio install`, and `wsg --version --json`. Any other command given `--json` refuses it as an unknown flag, in the
+`mcp disable`, `mcp enable`, `mcp list`, `memory search`, `stage current`, `studio install`, and `wsg --version --json`. Any other command given `--json` refuses it as an unknown flag, in the
 envelope (`invalid_input`). `--json` is read before anything else can refuse, so a flag error, a
 settings file that can't be read or an unknown command is an envelope too.
 
@@ -170,11 +170,12 @@ and tasks in `WS_ROOT` — each epic's tasks in its `tasks`. Each entry:
 | `wave` | a task's wave in its epic's queue (`wsg wave`), 1..9999; `null` without one and for anything but a task of an epic |
 | `blocked` | a task's blocked record (`wsg block`): `{date, reason, waits}` — the date it was set, why (`null` when not given), the slugs of the tasks of its epic it waits for (`[]` when none); `null` when not blocked |
 | `started` | the date `wsg start` first recorded work on the task, or `null` |
+| `stage` | a task's current stage (`wsg stage current`): `spec`, `plan`, `implementation`, `review`, `done` — or a name a later wsg wrote, as it is (`problems` says so); `null` when not set, for a value that is not a non-empty string (`problems` says so), for an epic, a 0.1 workspace and one whose state does not read |
 | `waitingFor` | for a task in its epic's queue: the slugs of `blocked.waits` it still waits for — not done (a task archived when it was done counts as done), or no task of the epic (`problems` says so); `[]` for anything else |
 | `queue` | for a task in its epic's queue (open and not archived; the epic's `tasks`): `blocked` — a record without waits, lifted only by `wsg unblock`; `waiting` — `waitingFor` is not empty; `started`; `ready`; `next` — the ready ones of the lowest wave that has one, a task without a wave after every wave. `null` for a task in review, done or archived, one whose state does not read, and anything not in an epic's `tasks` |
 | `moved` | a task `wsg move` moved: `[{from, to, at}]`, its directory before and after each move, as on disk, and the date, oldest first; else `[]` |
 | `legacy` | `true` for a wsg 0.1 workspace (no `.claude/wsg.json`) |
-| `problems` | text: why the state does not read, a status this wsg doesn't know, a source entry that is no source, a task in the wrong place |
+| `problems` | text: why the state does not read, a status this wsg doesn't know, a stage this wsg doesn't know, a source entry that is no source, a task in the wrong place |
 | `extraDirs` | the directories a session reads besides its own: the epic's for a task of one, then its link and reference paths |
 | `sources` | Source objects; `[]` while archived |
 | `archivedSources` | while archived, the Source objects as they were attached, which `wsg unarchive` attaches again; else `[]` |
@@ -185,7 +186,7 @@ and tasks in `WS_ROOT` — each epic's tasks in its `tasks`. Each entry:
 
 `wsg close <task>` is `wsg status <task> done`, with the same result. `wsg status <task>` reads.
 
-`{workspace, task, epic, status, previous, closed, archived, changed, forEpicPending, checklist, sources, tasksMdUpdated}`
+`{workspace, task, epic, status, previous, closed, archived, stage, changed, forEpicPending, checklist, sources, tasksMdUpdated}`
 
 | Key | Value |
 |---|---|
@@ -195,6 +196,7 @@ and tasks in `WS_ROOT` — each epic's tasks in its `tasks`. Each entry:
 | `status`, `previous` | the status after and before; equal when reading |
 | `closed` | the UTC date it was closed, `YYYY-MM-DD` as `created`, while done; else `null` |
 | `archived` | the date `wsg archive` took it, while archived; else `null`. An archived task reads `archived`; setting any status is `invalid_input` (`wsg unarchive` puts back the one it had), and so is setting `archived`, which only `wsg archive` sets |
+| `stage` | the task's stage, as `stage` in list; a status never changes it |
 | `changed` | `false` when reading, or setting the status it has (nothing written) |
 | `forEpicPending` | as in list |
 | `checklist` | as in list: `{done, total}` of the task's `checklist.md`, as it is before the change; `null` without one |
@@ -209,6 +211,30 @@ or unpushed work, entries left under `## For the epic` and, on a move to review 
 items of `checklist.md` ("N of M checklist items unchecked") are warnings, never refusals; so is done
 set for a task of an epic from inside its own workspace (a standalone task gets no
 such warning: it has no epic session).
+
+### stage current
+
+`wsg stage current <task>` reads a task's current stage; `wsg stage current <task> <stage>` sets it.
+The task is named as for `status`. Stages of a task: `spec`, `plan`, `implementation`, `review`,
+`done` (not the stages of `wsg stage get|set`, which choose a model: `description` is none of a
+task's). The stage is kept in the task's `.claude/wsg.json` as `stage`; a task without it has none.
+It is independent of the status: setting one never changes the other.
+
+`{workspace, task, epic, stage, previous, changed}`
+
+| Key | Value |
+|---|---|
+| `workspace`, `task`, `epic` | as in status |
+| `stage`, `previous` | the stage after and before, `null` for none; equal when reading. With `--dry-run` `stage` is the one planned |
+| `changed` | whether the state is written (planned, in a dry run); `false` when reading and for the stage it has already (nothing written) |
+
+Refused, `invalid_input`, nothing written: a name that is not one of the five (the list in the
+message), an epic and a 0.1 workspace (reading too), a write to an archived task (its stage reads;
+archive and unarchive keep it). Only `.claude/wsg.json` changes, under the task's lock (`busy` when
+held elsewhere); the epic's `tasks.md` and the text of `wsg list` do not show it. A stage a later wsg
+wrote reads as it is, and a value that is not a non-empty string reads as `null`: either is a
+warning in `warnings` (on stderr without `--json`), and `wsg check` warns about it. Without `--json`,
+reading prints the stage alone, or `not set`; `--dry-run` prints the result as JSON.
 
 ### describe
 
@@ -623,7 +649,7 @@ and a source of the target epic with a branch template the task has not attached
 Stays: the text of `AGENTS.md`, `CLAUDE.md` and `notes.md` outside generated blocks and workspace-kind declarations, `.claude-memory`,
 `.learnings`, `.claude/settings.json` (never read by the render nor written; when it lacks the epic's link directories or does not read, a warning: `wsg refresh` adds them),
 the rules, the link and reference sources with their symlinks, every other file. Rewritten: `.claude/ws-kind`
-and the state (`kind` `epic`, version 3; `status`, `closed`, `noCode`, `spec`, `moved`, `ticket`, `started` dropped),
+and the state (`kind` `epic`, version 3; `status`, `closed`, `noCode`, `spec`, `moved`, `ticket`, `started`, `stage` dropped),
 the README kind line when it is wsg's text as written, the workspace kind in the `AGENTS.md` introduction, a read-only rule
 of a task without code when it is wsg's text (it becomes the epic's link rule; an edited one is a warning),
 and the generated blocks rendered for an epic. Made where nothing is (`wx`; a file there is kept, with a
