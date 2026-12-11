@@ -528,7 +528,7 @@ const MCP = { servers: [STDIO, HTTP], disabled: { claude: ['github', 'plugin:acm
     fs.rmSync(path.join(ep, '.mcp.json'));
     wsg(['mcp', 'add', 'db', '--ws', 'shop', '--', 'srv'], { env });
     it('the same name twice, in another case: refused', () => assert.match(wsg(['mcp', 'add', 'DB', '--ws', 'shop', '--', 'srv'], { env }).err, /has a server db already/));
-    it('disable of the epic\'s own server: refused', () => assert.match(wsg(['mcp', 'disable', 'db', '--ws', 'shop'], { env }).err, /the epic's own server: wsg mcp remove db/));
+    it('disable of the epic\'s own server: refused', () => assert.match(wsg(['mcp', 'disable', 'db', '--ws', 'shop'], { env }).err, /the epic's own server: it can't be turned off, only removed/));
     it('enable of a name that is not off: a warning, nothing changes', () => {
       const r = jsonOf(wsg(['mcp', 'enable', 'github', '--ws', 'shop', '--json'], { env }));
       assert.strictEqual(r.ok, true);
@@ -994,6 +994,117 @@ const MCP = { servers: [STDIO, HTTP], disabled: { claude: ['github', 'plugin:acm
       assert.ok(jsonOf(own).warnings.some((w) => /checkout\/\.codex\/config\.toml is not a plain directory or file/.test(w)), own.all);
       assert.strictEqual(read(target), 'model = "o3"\n');
       assert.ok(fs.lstatSync(toml(path.join(ep, 'checkout'))).isSymbolicLink());
+    });
+  }
+
+  console.log('\nCodex: a global server turned off by the name of a Claude Code-only epic server');
+  {
+    const { env: env0, ep } = epicRoot('codex-own-claude-root');
+    const cxHome = path.join(tmp, 'codex-home-own-claude');
+    fs.mkdirSync(cxHome);
+    fs.writeFileSync(path.join(cxHome, 'config.toml'), '[mcp_servers.github]\ncommand = "gh"\n');
+    const env = { ...env0, CODEX_HOME: cxHome };
+    newTask(env, 'cart');
+    const cart = path.join(ep, 'cart');
+    const toml = (ws) => path.join(ws, '.codex', 'config.toml');
+    const tables = (ws) => read(toml(ws)).split('[mcp_servers.github]').length - 1;
+    const files = () => JSON.stringify([read(path.join(ep, '.mcp.json')), ...[ep, cart].map((ws) => [read(stateFile(ws)), read(settingsFile(ws)), exists(toml(ws)) ? read(toml(ws)) : null])]);
+    const items = (ws) => jsonOf(wsg(['check', ws, '--json'], { env })).result.sections.flatMap((x) => x.items.map((x2) => `${x2.level} ${x2.text}`));
+    wsg(['mcp', 'add', 'shopdb', '--ws', 'shop', '--', 'srv'], { env });
+    const added = jsonOf(wsg(['mcp', 'add', 'github', '--ws', 'shop', '--json', '--', 'srv'], { env }));
+    it('add of a name Codex\'s config has: Claude Code only, the warning names no flag', () => {
+      assert.strictEqual(added.ok, true, JSON.stringify(added.error));
+      assert.deepStrictEqual(added.result.server.agents, ['claude']);
+      const w = added.warnings.find((x) => /github is added for Claude Code only/.test(x));
+      assert.ok(w, added.warnings.join('\n'));
+      assert.doesNotMatch(w, /--agent|wsg /);
+    });
+    for (const agent of [[], ['--agent', 'claude']]) {
+      it(`disable of that epic server ${agent.length ? 'with --agent claude' : 'without --agent'}: refused, nothing changed`, () => {
+        const before = files();
+        const r = wsg(['mcp', 'disable', 'github', ...agent, '--ws', 'shop', '--json'], { env });
+        assert.strictEqual(r.code, 2, r.all);
+        assert.match(jsonOf(r).error.message, /github is the epic's own server: it can't be turned off, only removed/);
+        assert.strictEqual(files(), before);
+      });
+    }
+    it('disable --agent codex of an epic server Codex gets too: refused', () => {
+      const before = files();
+      const r = wsg(['mcp', 'disable', 'shopdb', '--agent', 'codex', '--ws', 'shop', '--json'], { env });
+      assert.strictEqual(r.code, 2, r.all);
+      assert.match(jsonOf(r).error.message, /shopdb is the epic's own server/);
+      assert.strictEqual(files(), before);
+    });
+    const off = wsg(['mcp', 'disable', 'github', '--agent', 'codex', '--ws', 'shop', '--json'], { env });
+    it('disable --agent codex of the Claude Code-only one: Codex\'s global server off, one table in each block', () => {
+      assert.strictEqual(off.code, 0, off.all);
+      assert.deepStrictEqual(jsonOf(off).result.disabled, { claude: [], codex: ['github'] });
+      assert.deepStrictEqual(stateOf(ep).mcp.disabled.codex, ['github']);
+      for (const ws of [ep, cart]) {
+        assert.strictEqual(tables(ws), 1, read(toml(ws)));
+        assert.ok(read(toml(ws)).includes('[mcp_servers.github]\nenabled = false\n'), ws);
+        assert.ok(settingsOf(ws).enabledMcpjsonServers.includes('github'), 'Claude Code keeps the epic\'s server');
+        assert.ok(!(settingsOf(ws).deniedMcpServers || []).some((d) => d.serverName === 'github'), ws);
+      }
+    });
+    it('wsg check: no fail', () => {
+      for (const ws of [ep, cart]) assert.ok(!items(ws).some((l) => /^fail/.test(l)), items(ws).join('\n'));
+    });
+    it('enable --agent codex: as it was before', () => {
+      const r = jsonOf(wsg(['mcp', 'enable', 'github', '--agent', 'codex', '--ws', 'shop', '--json'], { env }));
+      assert.strictEqual(r.ok, true);
+      assert.ok(!('codex' in stateOf(ep).mcp.disabled));
+      for (const ws of [ep, cart]) assert.strictEqual(tables(ws), 0, read(toml(ws)));
+      assert.ok(stateOf(ep).mcp.servers.some((x) => x.name === 'github'));
+    });
+    it('remove of the epic server while the name is off for Codex: enabled = false stays, one table', () => {
+      wsg(['mcp', 'disable', 'github', '--agent', 'codex', '--ws', 'shop'], { env });
+      const r = wsg(['mcp', 'remove', 'github', '--ws', 'shop'], { env });
+      assert.strictEqual(r.code, 0, r.all);
+      for (const ws of [ep, cart]) {
+        assert.strictEqual(tables(ws), 1, read(toml(ws)));
+        assert.ok(read(toml(ws)).includes('[mcp_servers.github]\nenabled = false\n'), ws);
+      }
+      assert.ok(!readJson(path.join(ep, '.mcp.json')).mcpServers.github);
+    });
+    it('add of a name off for Codex only: added for Claude Code only', () => {
+      const r = jsonOf(wsg(['mcp', 'add', 'github', '--ws', 'shop', '--json', '--', 'srv'], { env }));
+      assert.strictEqual(r.ok, true, JSON.stringify(r.error));
+      assert.deepStrictEqual(r.result.server.agents, ['claude']);
+      assert.deepStrictEqual(stateOf(ep).mcp.disabled.codex, ['github']);
+      for (const ws of [ep, cart]) assert.strictEqual(tables(ws), 1, read(toml(ws)));
+    });
+    it('add --agent claude of a name off for Codex only: added', () => {
+      wsg(['mcp', 'remove', 'github', '--ws', 'shop'], { env });
+      const r = jsonOf(wsg(['mcp', 'add', 'github', '--agent', 'claude', '--ws', 'shop', '--json', '--', 'srv'], { env }));
+      assert.strictEqual(r.ok, true, JSON.stringify(r.error));
+      assert.deepStrictEqual(r.result.server.agents, ['claude']);
+      wsg(['mcp', 'remove', 'github', '--ws', 'shop'], { env });
+    });
+    it('add of a name off for Codex that would go to Codex: refused as before', () => {
+      // The global server gone: nothing makes the new server Claude Code's only.
+      fs.writeFileSync(path.join(cxHome, 'config.toml'), 'model = "o3"\n');
+      const r = wsg(['mcp', 'add', 'github', '--ws', 'shop', '--json', '--', 'srv'], { env });
+      assert.strictEqual(r.code, 2, r.all);
+      assert.match(jsonOf(r).error.message, /a global server the epic turns off/);
+      assert.ok(!stateOf(ep).mcp.servers.some((x) => x.name === 'github'));
+      // The owner's own entry by that name in the epic's file: Claude Code's only, so added.
+      const mine = read(toml(ep));
+      fs.writeFileSync(toml(ep), `[mcp_servers.github]\ncommand = "mine"\n\n${mine}`);
+      const o = jsonOf(wsg(['mcp', 'add', 'github', '--ws', 'shop', '--json', '--', 'srv'], { env }));
+      assert.strictEqual(o.ok, true, JSON.stringify(o.error));
+      assert.deepStrictEqual(o.result.server.agents, ['claude']);
+      assert.ok(o.warnings.some((w) => /github is added for Claude Code only: .*config\.toml has its own entry by that name/.test(w)), o.warnings.join('\n'));
+      wsg(['mcp', 'remove', 'github', '--ws', 'shop'], { env });
+      fs.writeFileSync(toml(ep), read(toml(ep)).replace('[mcp_servers.github]\ncommand = "mine"\n\n', ''));
+      fs.writeFileSync(path.join(cxHome, 'config.toml'), '[mcp_servers.github]\ncommand = "gh"\n');
+      wsg(['refresh', '--ws', ep], { env });
+    });
+    it('add of a name off for Claude Code: refused as before', () => {
+      wsg(['mcp', 'disable', 'github', '--agent', 'claude', '--ws', 'shop'], { env });
+      const r = wsg(['mcp', 'add', 'github', '--agent', 'claude', '--ws', 'shop', '--json', '--', 'srv'], { env });
+      assert.strictEqual(r.code, 2, r.all);
+      assert.match(jsonOf(r).error.message, /a global server the epic turns off/);
     });
   }
 

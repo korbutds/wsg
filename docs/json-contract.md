@@ -771,8 +771,11 @@ has; a name the owner's part of the epic's `.codex/config.toml` has) is added fo
 with a warning; with `--agent codex` it is `invalid_input`. `disable --agent codex` of a name the
 Codex config (`$CODEX_HOME/config.toml`, else `~/.codex/config.toml`) does not have is
 `invalid_input`; `disable` without `--agent` of such a name turns it off for Claude Code only, with
-a warning. A server of the epic left out of one workspace's block (the owner's part of that file
-has it) is a warning, not a refusal. An epic whose state a wsg without Codex support wrote is read with each
+a warning. `disable` of the epic's own server is `invalid_input`, except `disable --agent codex` of
+one whose `agents` lack `codex`: it turns off Codex's global server of that name. `add` of a name
+turned off for Claude Code is `invalid_input`; of a name turned off for Codex only, it is
+`invalid_input` unless the server ends up Claude Code's only. A server of the epic left out of one
+workspace's block (the owner's part of that file has it) is a warning, not a refusal. An epic whose state a wsg without Codex support wrote is read with each
 Claude-only server meant for both agents where Codex can take it, once, and the state then names
 the servers it has decided in `mcpDecided`. A name the owner's `.mcp.json` has
 already is refused, never overwritten. `--env NAME=value` with a name that looks like a secret

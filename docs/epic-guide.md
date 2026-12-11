@@ -305,10 +305,13 @@ and each task needs its own. The owner's text outside the block stays as it is. 
 turned off for Codex with `enabled = false`, and only one your Codex config (`$CODEX_HOME`, else
 `~/.codex`) has: Codex refuses its whole config for an entry it does not know, so `disable --agent
 codex` of another name is refused, and `disable` without `--agent` turns it off for Claude Code
-only. `add` without `--agent` puts a server in for Claude Code only, with a warning, when Codex
-can't take it as it is: `${...}` that renames a variable or sits in its command, an argument or the
-URL; a name your Codex config has (the two would merge); a name the owner's part of the epic's file
-has. `--agent codex` refuses such a server and says why. Codex reads a folder's `.codex/config.toml`
+only. An epic's own server can't be turned off, with one exception: `disable --agent codex` of an
+epic server that is Claude Code's only, whose name your Codex config has, turns off that global
+server for Codex (Codex never gets the epic's one); a server by a name turned off for Codex can then
+be added for Claude Code only. `add` without `--agent` puts a server in for Claude Code only, with a
+warning, when Codex can't take it as it is: `${...}` that renames a variable or sits in its
+command, an argument or the URL; a name your Codex config has (the two would merge); a name the
+owner's part of the epic's file has. `--agent codex` refuses such a server and says why. Codex reads a folder's `.codex/config.toml`
 only once it trusts that folder: the owner trusts each task folder in Codex once (wsg does not
 write `~/.codex/config.toml`); `wsg check` names the folders that are not trusted. A done task keeps
 its block as it was; `wsg check` still fails on one that turns off a server the Codex config no
