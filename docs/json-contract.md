@@ -448,7 +448,7 @@ A dry run takes no lock. Nothing to give is a no-op, `changed` `false`, exit 0. 
 | `epic` | its slug |
 | `assigned` | `[{task, path, code}]`: the tasks given a code (planned, in a dry run), in the order of their numbers; `[]` for none |
 | `nextCode` | the epic's counter after: the number the next code gets |
-| `changed` | whether anything is written: a code to give, or the counter to move |
+| `changed` | whether anything is written: a code to give, the counter to move, or `tasks.md` to render again (an older wsg's render drops the codes from its block) |
 | `tasksMdUpdated` | whether the epic's `tasks.md` changed (planned, in a dry run) |
 
 ### block and unblock
@@ -652,7 +652,7 @@ transaction of their own, as for `new`.
 | `relinked` | the sources the target epic has too, the same name and directory: taken from it (`from` `"epic"`), as `wsg add <name>` in a task of it takes them |
 | `dropped` | the sources taken from the old epic that become the task's own (`from` gone, their rule rewritten if wsg's text) |
 | `ticketDropped` | out of an epic: whether the ticket key left the state |
-| `code` | into an epic: the code the task gets there (planned, in a dry run); `null` out of an epic and when refused |
+| `code` | into an epic: the code the task gets there (planned, in a dry run), or the one it keeps when it is there already; `null` out of an epic and when refused |
 | `previousCode` | the code the task had before, or `null` |
 | `codeDropped` | out of an epic: whether a code left the state |
 | `notesForEpic` | into an epic: whether `notes.md` gets the `## For the epic` section |

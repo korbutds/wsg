@@ -149,6 +149,22 @@ process.on('exit', () => {
       assert.strictEqual(readState(t).code, 'TASK-0005');
       assert.strictEqual(readState(shop).nextCode, 6);
     });
+    it('a hidden directory with a task state of the epic is not counted: the dry run and the real run agree', () => {
+      const hidden = path.join(shop, '.stash');
+      fs.mkdirSync(path.join(hidden, '.claude'), { recursive: true });
+      writeState(hidden, { ...readState(path.join(shop, 'cart')), slug: 'stash', code: 'TASK-0099' });
+      try {
+        const d = json(['new', 'tmp', '--epic', 'shop', '--no-code', '--no-launch', '--dry-run']);
+        const r = json(['new', 'tmp', '--epic', 'shop', '--no-code', '--no-launch']);
+        assert.strictEqual(r.code, 0, r.all);
+        assert.strictEqual(r.doc.result.code, d.doc.result.code);
+        assert.notStrictEqual(r.doc.result.code, 'TASK-0100');
+        fs.rmSync(path.join(shop, 'tmp'), { recursive: true, force: true });
+        writeState(shop, { ...readState(shop), nextCode: W.codeNumber(r.doc.result.code) });
+      } finally {
+        fs.rmSync(hidden, { recursive: true, force: true });
+      }
+    });
     it('a dry run says the code and writes nothing', () => {
       const before = fs.readFileSync(stateFile(shop), 'utf8');
       const d = json(['new', 'gift', '--epic', 'shop', '--no-code', '--no-launch', '--dry-run']);
@@ -306,6 +322,19 @@ process.on('exit', () => {
       const r = json(['codes', 'mall']);
       assert.deepStrictEqual(r.doc.result.assigned.map((x) => [x.task, x.code]), [['echo', 'TASK-0006']]);
       assert.strictEqual(readState(z).code, 'TASK-0001');
+    });
+    it('tasks.md without the codes (an older wsg rendered it): changed, put back, said', () => {
+      const md = path.join(mall, 'tasks.md');
+      const full = fs.readFileSync(md, 'utf8');
+      fs.writeFileSync(md, full.replace(/ TASK-\d{4}/g, ''));
+      const d = json(['codes', 'mall', '--dry-run']);
+      assert.deepStrictEqual([d.doc.result.changed, d.doc.result.tasksMdUpdated, d.doc.result.assigned], [true, true, []]);
+      const r = json(['codes', 'mall']);
+      assert.strictEqual(r.code, 0, r.all);
+      assert.deepStrictEqual([r.doc.result.changed, r.doc.result.tasksMdUpdated], [true, true]);
+      assert.strictEqual(fs.readFileSync(md, 'utf8'), full);
+      const again = json(['codes', 'mall']);
+      assert.deepStrictEqual([again.doc.result.changed, again.doc.result.tasksMdUpdated], [false, false]);
     });
     it('from inside a task of the epic, and inside the epic: the epic', () => {
       assert.strictEqual(json(['codes', '--dry-run'], { cwd: a }).doc.result.epic, 'mall');
@@ -525,6 +554,14 @@ process.on('exit', () => {
       assert.strictEqual(readState(path.join(epic, 'crate')).code, 'TASK-0002');
       assert.strictEqual(readState(epic).nextCode, 3);
     });
+    it('into the epic it is in: changed false, its code kept in the result', () => {
+      const ws = path.join(wsRoot, 'depot', 'crate');
+      const r = json(['move', 'depot/crate', '--epic', 'depot']);
+      assert.strictEqual(r.code, 0, r.all);
+      assert.strictEqual(r.doc.result.changed, false);
+      assert.strictEqual(r.doc.result.code, readState(ws).code);
+      assert.strictEqual(r.doc.result.previousCode, readState(ws).code);
+    });
     it('the plain move says the code', () => {
       const r = wsg(['move', 'outlet/cart', '--out']);
       assert.strictEqual(r.code, 0, r.all);
@@ -538,6 +575,22 @@ process.on('exit', () => {
       const r = json(['promote', 'cart']);
       assert.strictEqual(r.code, 0, r.all);
       assert.strictEqual(readState(path.join(wsRoot, 'cart')).code, undefined);
+    });
+  }
+
+  console.log('wsg promote of a task an older wsg left a code in');
+  {
+    it('the code is said dropped, and the epic it makes has none', () => {
+      const t = newTask('shop', 'bin');
+      const out = json(['move', 'shop/bin', '--out']);
+      assert.strictEqual(out.code, 0, out.all);
+      const ws = path.join(wsRoot, 'bin');
+      writeState(ws, { ...readState(ws), code: 'TASK-0042' });
+      const r = json(['promote', 'bin']);
+      assert.strictEqual(r.code, 0, r.all);
+      assert.ok(r.doc.result.dropped.includes('code'), JSON.stringify(r.doc.result.dropped));
+      assert.strictEqual(readState(ws).code, undefined);
+      assert.ok(t);
     });
   }
 

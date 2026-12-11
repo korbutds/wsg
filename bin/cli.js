@@ -1424,7 +1424,7 @@ async function cmdCodes(args) {
   if (done.assigned.length) {
     ui.head(t('codes.given', { n: done.assigned.length, epic: st.slug }));
     for (const a of done.assigned) ui.info(`  ${a.code}  ${a.task}`);
-  } else ui.ok(t('codes.counter', { epic: st.slug, code: W.codeOf(done.nextCode) }));
+  } else if (done.nextCode !== (Number.isSafeInteger(st.nextCode) ? st.nextCode : 1)) ui.ok(t('codes.counter', { epic: st.slug, code: W.codeOf(done.nextCode) }));
   if (done.tasksMdUpdated) ui.info(t('cli.statusTasksMd', { file: path.join(ws, 'tasks.md') }));
   return 0;
 }
@@ -2110,6 +2110,8 @@ async function cmdMove(args) {
   }
   // Into an epic: its tasks without a code get theirs first (codesBefore), then the plan again, with
   // the code the task gets after them.
+  // The platform first: on one wsg refuses, nothing may be written, the codes of the epic's tasks neither.
+  if (plan.toEpic && M.changes(plan)) guardPlatform();
   if (plan.toEpic && M.changes(plan) && await codesBefore(plan.toEpicWs)) {
     state = readState(ws);
     plan = M.planMove(ws, state, { ...want, codesGiven: true }, cfg);
