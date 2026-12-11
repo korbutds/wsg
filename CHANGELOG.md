@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.9.17](https://github.com/korbutds/wsg/compare/v0.9.16...v0.9.17) (2026-12-11)
+
+
+### Bug Fixes
+
+* **memory:** resolve epic rules, keep the hit in excerpts, tighten replacement marks ([#35](https://github.com/korbutds/wsg/issues/35)) ([465e1da](https://github.com/korbutds/wsg/commit/465e1dabaa770b423b118a7f55a58248b5ed3222))
+
 ## [0.9.16](https://github.com/korbutds/wsg/compare/v0.9.15...v0.9.16) (2026-12-11)
 
 
