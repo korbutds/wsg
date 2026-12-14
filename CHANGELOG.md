@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.9.21](https://github.com/korbutds/wsg/compare/v0.9.20...v0.9.21) (2026-12-14)
+
+
+### Bug Fixes
+
+* **checklist:** report a checklist hidden by an unclosed comment or code fence ([#44](https://github.com/korbutds/wsg/issues/44)) ([fc00987](https://github.com/korbutds/wsg/commit/fc0098768cf2566c2db884f6f65e153d10609994))
+
 ## [0.9.20](https://github.com/korbutds/wsg/compare/v0.9.19...v0.9.20) (2026-12-14)
 
 
