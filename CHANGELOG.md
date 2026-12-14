@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.9.20](https://github.com/korbutds/wsg/compare/v0.9.19...v0.9.20) (2026-12-14)
+
+
+### Features
+
+* **stage:** spec as a model stage (wsg stage set --stage spec) ([#43](https://github.com/korbutds/wsg/issues/43)) ([32fd6d1](https://github.com/korbutds/wsg/commit/32fd6d1b1cd601bcae7473c3884bb08d86aa890c))
+
 ## [0.9.19](https://github.com/korbutds/wsg/compare/v0.9.18...v0.9.19) (2026-12-11)
 
 
