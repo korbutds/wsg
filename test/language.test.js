@@ -88,6 +88,13 @@ const GOLDEN_AGENTS = {
 // The one line of AGENTS.md that changed for English: the description block names the interface language.
 const DESCRIPTION_NOW = '1–3 short sentences in the interface language (`WSG_LANG`):';
 const DESCRIPTION_WAS = "1–3 short sentences in the owner's language:";
+// The stage table split "Plan or spec" into a spec row and a plan row when spec became a stage of its own.
+const STAGES_NOW = '| Spec | Fable | Astra |\n| Plan | Fable | Astra |';
+const STAGES_WAS = '| Plan or spec | Fable | Astra |';
+const asBefore = (agents) => {
+  assert.strictEqual(agents.split(STAGES_NOW).length, 2);
+  return agents.replace(STAGES_NOW, STAGES_WAS);
+};
 const sha256 = (text) => crypto.createHash('sha256').update(text).digest('hex');
 
 (async () => {
@@ -126,15 +133,15 @@ const sha256 = (text) => crypto.createHash('sha256').update(text).digest('hex');
         assert.doesNotMatch(agents, /owner's language/);
         assert.strictEqual(readState(ws).lang, 'en');
       });
-      it(`${name}: AGENTS.md is what wsg 0.9.15 wrote but for the description line`, () => {
+      it(`${name}: AGENTS.md is what wsg 0.9.15 wrote but for the description line and the stage rows`, () => {
         const agents = read(ws, 'AGENTS.md');
         assert.strictEqual(agents.split(DESCRIPTION_NOW).length, 2);
-        assert.strictEqual(sha256(agents.replace(DESCRIPTION_NOW, DESCRIPTION_WAS)), GOLDEN_AGENTS[name]);
+        assert.strictEqual(sha256(asBefore(agents).replace(DESCRIPTION_NOW, DESCRIPTION_WAS)), GOLDEN_AGENTS[name]);
       });
     }
     const ep = make('en-epic', ['--kind', 'epic', '--title', 'Shop cart']);
-    it('an epic: AGENTS.md byte for byte as wsg 0.9.15 wrote it, lang en', () => {
-      assert.strictEqual(sha256(read(ep, 'AGENTS.md')), GOLDEN_AGENTS.epic);
+    it('an epic: AGENTS.md as wsg 0.9.15 wrote it but for the stage rows, lang en', () => {
+      assert.strictEqual(sha256(asBefore(read(ep, 'AGENTS.md'))), GOLDEN_AGENTS.epic);
       assert.strictEqual(readState(ep).lang, 'en');
     });
   }

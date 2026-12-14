@@ -15,11 +15,12 @@ writing a description. Replace `--provider codex` in a read with the current pro
 wsg stage get shop/cart --provider codex --json
 wsg stage set --scope global --stage description --for-provider codex --model MODEL_ID
 wsg stage set shop --scope project --stage plan --provider claude --model fable
+wsg stage set shop/cart --scope task --stage spec --provider claude --model fable
 wsg stage set shop/cart --scope task --stage implementation --provider codex
 wsg stage set shop/cart --scope task --stage implementation --inherit provider
 ```
 
-The stage names are `plan`, `implementation`, `review`, and `description`. Settings inherit by
+The stage names are `spec`, `plan`, `implementation`, `review`, and `description`. Settings inherit by
 field from task, project, global configuration (`WSG_CONFIG`), then the defaults in
 [the workflow](docs/workflow.md#task-work-cycle). A standalone task skips the project level.
 Use `get --scope global` anywhere. A workspace argument or the current directory selects the task

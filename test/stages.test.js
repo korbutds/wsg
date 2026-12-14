@@ -35,7 +35,7 @@ async function main() {
   call(['new', 'cart', '--epic', 'shop', '--sources', 'none', '--no-launch']);
   call(['new', 'single', '--no-code', '--no-launch']);
   call(['new', 'with-spec', '--spec', '--no-launch']);
-  for (const [provider, models] of [['claude', ['fable', 'opus', 'fable', 'haiku']], ['codex', ['astra', 'astra', 'astra', null]]]) {
+  for (const [provider, models] of [['claude', ['fable', 'fable', 'opus', 'fable', 'haiku']], ['codex', ['astra', 'astra', 'astra', 'astra', null]]]) {
     const stages = get([], '--scope', 'global', '--provider', provider);
     assert.deepEqual(Object.values(stages).map((r) => r.effective.model), models);
     for (const r of Object.values(stages)) {
@@ -44,7 +44,28 @@ async function main() {
       assert.equal(r.effective.level, null);
     }
     assert.equal(stages.description.needsModel, provider === 'codex');
+    assert.deepEqual(Object.keys(stages), ['spec', 'plan', 'implementation', 'review', 'description']);
   }
+  // A spec task starts with no stage: wsg new --spec writes none.
+  const specTask = ['with-spec'];
+  const specState = path.join(root, 'with-spec', '.claude', 'wsg.json');
+  assert.equal(Object.hasOwn(JSON.parse(read(specState)), 'stage'), false);
+  assert.equal(call(['stage', 'current', ...specTask]).result.stage, null);
+  // Settings saved before spec was a stage carry no spec key: they read as before.
+  const oldTarget = { [JSON.stringify(['claude', null])]: { model: 'old-plan', levels: { claude: 'low' } } };
+  fs.writeFileSync(specState, JSON.stringify({ ...JSON.parse(read(specState)), stageSettings: {
+    plan: { provider: 'claude', targets: oldTarget }, review: { targets: { [JSON.stringify(['codex', null])]: { model: 'old-review' } } },
+  } }));
+  const legacy = get(specTask, '--provider', 'codex');
+  assert.equal(legacy.plan.effective.provider, 'claude');
+  assert.equal(legacy.plan.effective.model, 'old-plan');
+  assert.equal(legacy.plan.source.model, 'task');
+  assert.equal(legacy.review.effective.model, 'old-review');
+  assert.equal(legacy.implementation.source.model, 'builtin');
+  assert.deepEqual(legacy.spec.local, {});
+  assert.equal(legacy.spec.effective.provider, 'codex');
+  assert.equal(legacy.spec.effective.model, 'astra');
+  assert.equal(legacy.spec.source.model, 'builtin');
   const payload = "'$HOME `touch unexpected` $(touch unexpected)";
   set([], 'global', 'description', '--for-provider', 'codex', '--model', payload);
   assert.equal(get(task, '--provider', 'codex').description.effective.model, payload);
@@ -111,6 +132,52 @@ async function main() {
   assert.equal(read(cfg), shadowed);
   fs.writeFileSync(cfg, validConfig);
 
+  // spec is a stage of its own at every level and never inherits from plan.
+  const asClaude = ['--provider', 'claude'];
+  assert.equal(get(project, ...asClaude).plan.effective.model, 'fable-x');
+  assert.equal(get(project, ...asClaude).spec.effective.model, 'fable');
+  assert.equal(get(project, ...asClaude).spec.source.model, 'builtin');
+  assert.equal(get(project, ...asClaude).spec.effective.level, null);
+  set([], 'global', 'spec', '--for-provider', 'claude', '--model', 'spec-global');
+  assert.equal(get([], '--scope', 'global', ...asClaude).spec.source.model, 'global');
+  assert.equal(get(standalone, ...asClaude).spec.effective.model, 'spec-global');
+  assert.equal(get(standalone, ...asClaude).plan.effective.model, 'fable');
+  assert.equal(get(standalone, ...asClaude).plan.source.model, 'builtin');
+  set(project, 'project', 'spec', '--provider', 'claude', '--model', 'spec-project', '--level', 'low');
+  assert.equal(get(task, '--provider', 'codex').spec.effective.provider, 'claude');
+  assert.equal(get(task, '--provider', 'codex').spec.effective.model, 'spec-project');
+  assert.equal(get(task, '--provider', 'codex').spec.source.model, 'project');
+  assert.equal(get(project, ...asClaude).plan.effective.model, 'fable-x');
+  set(task, 'task', 'spec', '--level', 'high');
+  assert.equal(get(task).spec.effective.level, 'high');
+  assert.equal(get(task).spec.source.level, 'task');
+  set(task, 'task', 'spec', '--level', 'agent');
+  assert.equal(get(task).spec.effective.level, null);
+  assert.equal(get(task).spec.source.level, 'task');
+  set(task, 'task', 'spec', '--inherit', 'level');
+  assert.equal(get(task).spec.effective.level, 'low');
+  assert.equal(get(task).spec.source.level, 'project');
+  set(task, 'task', 'spec', '--model', 'spec-task');
+  const own = get(task).spec;
+  assert.equal(own.effective.model, 'spec-task');
+  assert.equal(own.source.model, 'task');
+  assert.equal(own.local.model, 'spec-task');
+  assert.equal(get(task).plan.effective.provider, 'custom');
+  set(task, 'task', 'spec', '--inherit', 'model');
+  assert.equal(get(task).spec.effective.model, 'spec-project');
+  set(task, 'task', 'spec', '--for-provider', 'codex', '--model', 'spec-codex');
+  assert.equal(get(task).spec.effective.provider, 'claude');
+  assert.equal(get(task, '--for-provider', 'codex').spec.preview.model, 'spec-codex');
+  set(task, 'task', 'spec', '--provider', 'codex');
+  assert.equal(get(task).spec.effective.model, 'spec-codex');
+  set(task, 'task', 'spec', '--inherit', 'provider');
+  assert.equal(get(task).spec.effective.provider, 'claude');
+  assert.equal(get(task).spec.effective.model, 'spec-project');
+  for (const lang of ['en', 'ru']) {
+    const help = spawnSync(process.execPath, [cli, 'help', 'stage'], { ...opts, env: { ...env, WSG_LANG: lang } });
+    assert.equal(help.status, 0, help.stderr);
+    assert.match(help.stdout, /--stage spec\|plan\|implementation\|review\|description/);
+  }
 
   for (const slug of ['single', 'with-spec', 'shop/cart']) {
     assert(read(path.join(root, slug, 'AGENTS.md')).includes('<!-- wsg:stage-models -->'));
@@ -118,6 +185,18 @@ async function main() {
     assert.equal(read(path.join(root, slug, 'CLAUDE.md')).includes(old), false);
   }
   assert(read(path.join(root, 'with-spec', 'plan.md')).includes('approved spec.md'));
+  // The stage table has a row for spec and one for plan; refresh rewrites a table of an older wsg.
+  const singleAgents = path.join(root, 'single', 'AGENTS.md');
+  for (const slug of ['single', 'with-spec']) {
+    const text = read(path.join(root, slug, 'AGENTS.md'));
+    assert(text.includes('| Spec | Fable | Astra |\n| Plan | Fable | Astra |'));
+    assert(!text.includes('Plan or spec'));
+  }
+  fs.writeFileSync(singleAgents, read(singleAgents).replace('| Spec | Fable | Astra |\n| Plan |', '| Plan or spec |'));
+  assert(read(singleAgents).includes('| Plan or spec | Fable | Astra |'));
+  call(['refresh', '--ws', 'single']);
+  assert(read(singleAgents).includes('| Spec | Fable | Astra |\n| Plan | Fable | Astra |'));
+  assert(!read(singleAgents).includes('Plan or spec'));
   assert(!read(path.join(root, 'single', 'plan.md')).includes('spec.md'));
   const ws = path.join(root, ...task);
   const agents = path.join(ws, 'AGENTS.md');
