@@ -166,7 +166,7 @@ and tasks in `WS_ROOT` — each epic's tasks in its `tasks`. Each entry:
 | `archived` | the UTC date `wsg archive` took it, an epic included; else `null` |
 | `noCode` | `true` for a task made with `wsg new --no-code` (no repository, no branch: `wsg add` takes `--link` and `--reference` only); `false` for any other workspace whose state reads; `null` for a 0.1 workspace and one whose state does not read |
 | `spec` | `true` for a task made with `wsg new --spec`; `false` for any other workspace whose state reads; `null` as for `noCode` |
-| `checklist` | a task's `checklist.md` counted: `{done, total}` — checkboxes in `-`, `*`, `+` or `1.` list items at any indent, `[x]` or `[X]` done; lines in HTML comments or fenced code blocks and lines that say FILL IN are not counted. `null` for a task without the file (made before wsg 0.8: none is added) and for anything but a task |
+| `checklist` | a task's `checklist.md` counted: `{done, total}` — checkboxes in `-`, `*`, `+` or `1.` list items at any indent, `[x]` or `[X]` done; lines in HTML comments or fenced code blocks and lines that say FILL IN are not counted. A comment or a fenced block never closed hides the rest of the file: `checklist` stays the count of what is visible, and `problems` names the line it opens on. `null` for a task without the file (made before wsg 0.8: none is added) and for anything but a task |
 | `forEpicPending` | for a task of an epic: `true` while `## For the epic` in its `notes.md` has entries (lines outside HTML comments), i.e. not merged into the epic yet; `null` for anything else |
 | `created` | the UTC date the workspace was made, from the state |
 | `epic` | the epic its state names, or `null` |
@@ -219,8 +219,9 @@ such warning: it has no epic session).
 
 `wsg stage current <task>` reads a task's current stage; `wsg stage current <task> <stage>` sets it.
 The task is named as for `status`. Stages of a task: `spec`, `plan`, `implementation`, `review`,
-`done` (not the stages of `wsg stage get|set`, which choose a model: `description` is none of a
-task's). The stage is kept in the task's `.claude/wsg.json` as `stage`; a task without it has none.
+`done`. The stages of `wsg stage get|set` choose a model: `spec`, `plan`, `implementation` and
+`review` are in both lists, `description` is not a task's stage. The stage is kept in the task's
+`.claude/wsg.json` as `stage`; a task without it has none.
 It is independent of the status: setting one never changes the other.
 
 `{workspace, task, epic, stage, previous, changed}`

@@ -90,8 +90,8 @@ the task's settings, rules and memory won't load, and history goes to the reposi
 
 Run `wsg stage get . --provider claude --json` (or `--provider codex`) before each stage.
 A task overrides its project, then global settings and built-in defaults. The built-in Claude
-families are Fable for plans and reviews, Opus for implementation, and Haiku for short text.
-Codex uses Astra for plans, implementation and reviews. Configure its cheap description model
+families are Fable for specs, plans and reviews, Opus for implementation, and Haiku for short text.
+Codex uses Astra for specs, plans, implementation and reviews. Configure its cheap description model
 before delegating descriptions, summaries or commit text. The agent chooses the reasoning level by default.
 
 1. Read the ticket and code. For a spec task (`wsg new --spec`), have the owner approve
