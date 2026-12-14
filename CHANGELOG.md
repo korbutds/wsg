@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.9.22](https://github.com/korbutds/wsg/compare/v0.9.21...v0.9.22) (2026-12-14)
+
+
+### Features
+
+* **codes:** stable task codes TASK-NNNN ([#42](https://github.com/korbutds/wsg/issues/42)) ([1ce3c77](https://github.com/korbutds/wsg/commit/1ce3c77d9756114f9befa2f884d3bf8573e82fe8))
+
 ## [0.9.21](https://github.com/korbutds/wsg/compare/v0.9.20...v0.9.21) (2026-12-14)
 
 
