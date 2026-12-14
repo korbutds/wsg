@@ -95,6 +95,9 @@ const asBefore = (agents) => {
   assert.strictEqual(agents.split(STAGES_NOW).length, 2);
   return agents.replace(STAGES_NOW, STAGES_WAS);
 };
+// Not about the language: the Stages section of a task with spec stages says to keep the checklist's
+// template comment whole (a task whose cut-short comment hid every item).
+const STAGES_HINT = ' Keep the template comment whole or delete it whole: an unclosed `<!--` hides every item below it.';
 const sha256 = (text) => crypto.createHash('sha256').update(text).digest('hex');
 
 (async () => {
@@ -133,10 +136,11 @@ const sha256 = (text) => crypto.createHash('sha256').update(text).digest('hex');
         assert.doesNotMatch(agents, /owner's language/);
         assert.strictEqual(readState(ws).lang, 'en');
       });
-      it(`${name}: AGENTS.md is what wsg 0.9.15 wrote but for the description line and the stage rows`, () => {
+      it(`${name}: AGENTS.md is what wsg 0.9.15 wrote but for the description line, the stage rows and the Stages hint`, () => {
         const agents = read(ws, 'AGENTS.md');
         assert.strictEqual(agents.split(DESCRIPTION_NOW).length, 2);
-        assert.strictEqual(sha256(asBefore(agents).replace(DESCRIPTION_NOW, DESCRIPTION_WAS)), GOLDEN_AGENTS[name]);
+        assert.strictEqual(agents.split(STAGES_HINT).length, args.includes('--spec') ? 2 : 1);
+        assert.strictEqual(sha256(asBefore(agents).replace(DESCRIPTION_NOW, DESCRIPTION_WAS).replace(STAGES_HINT, '')), GOLDEN_AGENTS[name]);
       });
     }
     const ep = make('en-epic', ['--kind', 'epic', '--title', 'Shop cart']);

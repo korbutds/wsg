@@ -47,6 +47,7 @@ Go through these in order. Each answer goes into its section of `AGENTS.md`, rep
    the spec — see below. One
    `- [ ]` line per verifiable item, replacing its `- [ ] FILL IN` line (a task made before wsg 0.8
    has no `checklist.md`: don't create one). Items are ticked `- [x]` later, only with evidence.
+   Keep the template comment whole or delete it whole: an unclosed `<!--` hides every item below it.
 4. **Out of scope** — nearby things not to touch. None — remove the section.
 5. **Starting state** — one of: new feature; updating existing work (an open MR, a branch);
    understanding legacy code before changing it. Replace the `Starting state: FILL IN …` line.

@@ -293,6 +293,26 @@ process.on('exit', () => {
       assert.strictEqual(W.checklistScan('<!-- - [ ] FILL IN -->\n').fillIn, false);
       assert.strictEqual(W.checklistScan('- [ ] not FILL IN here\n').fillIn, false);
     });
+    // What hides the end of the file: a comment or a fence opened and never closed, with its line (from 1).
+    const INCIDENT = '# Checklist: Cart totals\n\n<!-- One `- [ ]` line per verifiable item\n\n- [ ] totals match\n- [x] rounding\n';
+    for (const [name, text, want] of [
+      ['a closed comment is not broken', '<!--\nhint\n-->\n- [ ] a\n', null],
+      ['a closed fence is not broken', '```\n- [ ] a\n```\n', null],
+      ['no comment, no fence', '- [ ] a\n', null],
+      ['the template comment cut short: its line', INCIDENT, { kind: 'comment', line: 3 }],
+      ['closed and opened again on one line: the line it opens again on', '<!-- a\nb --> x <!-- c\n- [ ] a\n', { kind: 'comment', line: 2 }],
+      ['opened on a line, still open lines later: the line it opened on', '- [ ] a\n<!--\nb\nc\n', { kind: 'comment', line: 2 }],
+      ['<!-- inside a code span opens nothing', '- [ ] the `<!--` marker\n', null],
+      ['an unclosed fence', '```\n- [ ] a\n', { kind: 'fence', line: 1 }],
+      ['an unclosed fence after items', '- [ ] a\n~~~md\n- [ ] b\n', { kind: 'fence', line: 2 }],
+      ['CRLF line ends', INCIDENT.replace(/\n/g, '\r\n'), { kind: 'comment', line: 3 }],
+    ]) {
+      it(`checklistScan broken: ${name}`, () => assert.deepStrictEqual(W.checklistScan(text).broken, want));
+    }
+    it('checklistScan: the cut-short template counts nothing, as before', () => {
+      const got = W.checklistScan(INCIDENT);
+      assert.deepStrictEqual([got.done, got.total, got.fillIn], [0, 0, false]);
+    });
     it('spec.md, plan.md and checklist.md are reserved names', () => {
       for (const n of ['spec.md', 'plan.md', 'checklist.md']) assert.ok(W.RESERVED.includes(n), n);
     });
@@ -404,6 +424,37 @@ process.on('exit', () => {
     const clean = json(['status', 'chk', 'review']);
     it('review with every item checked: no checklist warning', () => {
       assert.ok(!clean.doc.warnings.some((w) => /checklist/.test(w)), clean.doc.warnings.join('\n'));
+    });
+  }
+
+  console.log('\nchecklist.md cut short by an unclosed comment');
+  {
+    assert.strictEqual(wsg(['new', 'chk-cut', '--no-launch']).code, 0);
+    const ws = path.join(wsRoot, 'chk-cut');
+    write(path.join(ws, 'checklist.md'), '# Checklist: Cart totals\n\n<!-- One `- [ ]` line per verifiable item\n\n- [ ] totals match\n- [x] rounding\n');
+    const entry = json(['list']).doc.result.workspaces.find((w) => w.slug === 'chk-cut');
+    it('list --json: checklist counts what is visible, problems names the line', () => {
+      assert.deepStrictEqual(entry.checklist, { done: 0, total: 0 });
+      assert.ok(entry.problems.some((p) => /^checklist\.md: the comment opened on line 3 is never closed: everything below it is hidden/.test(p)), entry.problems.join('\n'));
+    });
+    const items = checkItems(ws);
+    it('check: a warning with the line', () => {
+      assert.ok(items.some((x) => /^warn checklist\.md: the comment opened on line 3 is never closed/.test(x)), items.join('\n'));
+    });
+    const read = json(['status', 'chk-cut']);
+    it('status without a move: no warning', () => {
+      assert.ok(!read.doc.warnings.some((w) => /checklist/.test(w)), read.doc.warnings.join('\n'));
+    });
+    const rv = json(['status', 'chk-cut', 'review']);
+    it('status review: the warning, the move goes through', () => {
+      assert.strictEqual(rv.code, 0, rv.all);
+      assert.ok(rv.doc.warnings.some((w) => /^checklist\.md: the comment opened on line 3 is never closed/.test(w)), rv.doc.warnings.join('\n'));
+      assert.strictEqual(readState(ws).status, 'review');
+    });
+    write(path.join(ws, 'checklist.md'), '```\n- [ ] a\n');
+    const fence = json(['list']).doc.result.workspaces.find((w) => w.slug === 'chk-cut');
+    it('list --json: an unclosed code block names its line too', () => {
+      assert.ok(fence.problems.some((p) => /^checklist\.md: the code block opened on line 1 is never closed/.test(p)), fence.problems.join('\n'));
     });
   }
 
