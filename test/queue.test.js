@@ -385,7 +385,7 @@ const epicWith = (slug, tasks) => {
       assert.strictEqual(readState(pay).title, 'Paiement');
       assert.strictEqual(readState(pay).status, 'done');
       assert.strictEqual(readState(pay).wave, 8);
-      assert.match(read(ep, 'tasks.md').toString(), /pay\/` — Paiement/);
+      assert.match(read(ep, 'tasks.md').toString(), /pay\/` TASK-0001 — Paiement/);
       for (const [rel, heading] of Object.entries(headings)) assert.deepStrictEqual(read(pay, rel), fileBody(heading, 'Paiement'));
     });
     it('leaves a divergent first line as it is, even if a later line matches', () => {
@@ -650,13 +650,13 @@ const epicWith = (slug, tasks) => {
     });
     const plain = wsg(['list']);
     it('list: [wave N], [waits ...], [blocked], (next)', () => {
-      assert.match(plain.out, /^ {2}api \[wave 1\] \(next\)$/m);
-      assert.match(plain.out, /^ {2}cli \[wave 1\] \[waits api\]$/m);
-      assert.match(plain.out, /^ {2}docs \[wave 1\] \[blocked\]$/m);
-      assert.match(plain.out, /^ {2}gate$/m);
+      assert.match(plain.out, /^ {2}api \[wave 1\] \(next\) TASK-0001$/m);
+      assert.match(plain.out, /^ {2}cli \[wave 1\] \[waits api\] TASK-0003$/m);
+      assert.match(plain.out, /^ {2}docs \[wave 1\] \[blocked\] TASK-0004$/m);
+      assert.match(plain.out, /^ {2}gate TASK-0007$/m);
     });
     epicWith('plain', ['one', 'two']);
-    it('list: no (next) in an epic that keeps no queue', () => assert.match(wsg(['list']).out, /^plain \(epic\)\n {2}one\n {2}two\n/m));
+    it('list: no (next) in an epic that keeps no queue', () => assert.match(wsg(['list']).out, /^plain \(epic\)\n {2}one TASK-0001\n {2}two TASK-0002\n/m));
     const next = json(['next', 'acme']);
     it('next --json: next, ready, waiting, blocked', () => {
       assert.strictEqual(next.code, 0, next.all);
@@ -666,7 +666,7 @@ const epicWith = (slug, tasks) => {
       const slugs = (xs) => xs.map((x) => x.slug);
       assert.deepStrictEqual([slugs(r.next), slugs(r.ready), slugs(r.started), slugs(r.waiting), slugs(r.blocked)],
         [['api', 'billing'], ['api', 'billing', 'gate'], [], ['cli'], ['docs']]);
-      assert.deepStrictEqual(Object.keys(r.next[0]), ['slug', 'path', 'title', 'description', 'ticket', 'wave', 'queue', 'blocked', 'waitingFor']);
+      assert.deepStrictEqual(Object.keys(r.next[0]), ['slug', 'path', 'title', 'description', 'ticket', 'code', 'wave', 'queue', 'blocked', 'waitingFor']);
       assert.strictEqual(r.next[0].path, t('api'));
     });
     it('next agrees with list', () => {

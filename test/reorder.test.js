@@ -113,7 +113,7 @@ const epicWith = (slug, tasks) => {
     it('W.childrenOf and wsg list follow it', () => {
       assert.deepStrictEqual(W.childrenOf(ep).map((c) => path.basename(c.ws)), ['pay', 'auth', 'cart']);
       assert.deepStrictEqual(listed('shop').tasks.map((x) => x.slug), ['pay', 'auth', 'cart']);
-      assert.match(wsg(['list']).out, /shop \(epic\)\n {2}pay\n {2}auth\n {2}cart\n/);
+      assert.match(wsg(['list']).out, /shop \(epic\)\n {2}pay TASK-0003\n {2}auth TASK-0001\n {2}cart TASK-0002\n/);
     });
     it('wsg check sees no drift', () => assert.deepStrictEqual(drift(ep), []));
     const before = { state: read(ep, '.claude', 'wsg.json'), tasks: read(ep, 'tasks.md') };
@@ -164,7 +164,7 @@ const epicWith = (slug, tasks) => {
     assert.strictEqual(wsg(['status', 'shop/pay', 'review']).code, 0);
     it('a status change keeps the order', () => {
       assert.deepStrictEqual(block(ep), ['cart', 'auth', 'pay', 'aaa']);
-      assert.match(read(ep, 'tasks.md'), /^- `pay\/` \[review\]$/m);
+      assert.match(read(ep, 'tasks.md'), /^- `pay\/` TASK-0003 \[review\]$/m);
     });
     assert.strictEqual(wsg(['refresh', '--tasks', '--ws', 'shop']).code, 0);
     it('wsg refresh --tasks keeps it', () => {
@@ -179,7 +179,7 @@ const epicWith = (slug, tasks) => {
     it('the archive of a task keeps its place, with its marker', () => {
       assert.strictEqual(arc.code, 0, arc.all);
       assert.deepStrictEqual(block(ep), ['cart', 'auth', 'pay', 'aaa']);
-      assert.match(read(ep, 'tasks.md'), /^- `auth\/` \[archived \d{4}-\d{2}-\d{2}\]$/m);
+      assert.match(read(ep, 'tasks.md'), /^- `auth\/` TASK-0001 \[archived \d{4}-\d{2}-\d{2}\]$/m);
     });
     it('an archived task is moved like any other', () => {
       const x = json(['reorder', 'auth', '--to', '4', '--ws', 'shop']);
