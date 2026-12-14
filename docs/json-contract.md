@@ -216,8 +216,9 @@ such warning: it has no epic session).
 
 `wsg stage current <task>` reads a task's current stage; `wsg stage current <task> <stage>` sets it.
 The task is named as for `status`. Stages of a task: `spec`, `plan`, `implementation`, `review`,
-`done` (not the stages of `wsg stage get|set`, which choose a model: `description` is none of a
-task's). The stage is kept in the task's `.claude/wsg.json` as `stage`; a task without it has none.
+`done`. The stages of `wsg stage get|set` choose a model: `spec`, `plan`, `implementation` and
+`review` are in both lists, `description` is not a task's stage. The stage is kept in the task's
+`.claude/wsg.json` as `stage`; a task without it has none.
 It is independent of the status: setting one never changes the other.
 
 `{workspace, task, epic, stage, previous, changed}`
