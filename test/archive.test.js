@@ -16,6 +16,7 @@ process.env.WSG_LANG = 'en';
 const ROOT = path.resolve(__dirname, '..');
 const CLI = path.join(ROOT, 'bin', 'cli.js');
 const W = require(path.join(ROOT, 'lib', 'workspace.js'));
+const A = require(path.join(ROOT, 'lib', 'archive.js'));
 
 const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'wsg-archive-')));
 const home = path.join(tmp, 'home');
@@ -314,7 +315,9 @@ function task(slug, sources = [], extra = []) {
   };
   const RESULT_KEYS = ['workspace', 'kind', 'slug', 'epic', 'status', 'previous', 'archived', 'changed', 'deleteIgnored', 'ignoredChanged',
     'removes', 'keeps', 'blockers', 'tasks', 'bytes', 'files', 'tasksMdUpdated'];
-  const REMOVE_KEYS = ['name', 'mode', 'source', 'path', 'branch', 'sha', 'bytes', 'files', 'ignored', 'unpushed'];
+  const REMOVE_KEYS = ['name', 'mode', 'source', 'path', 'branch', 'sha', 'bytes', 'files', 'sizes', 'ignored', 'unpushed'];
+  const SIZE_KEYS = ['dependencies', 'build', 'other'];
+  const zeroSizes = { dependencies: { bytes: 0, files: 0 }, build: { bytes: 0, files: 0 }, other: { bytes: 0, files: 0 } };
   const ENVELOPE_KEYS = ['schemaVersion', 'wsgVersion', 'ok', 'command', 'dryRun', 'result', 'error', 'warnings'];
 
   console.log('\nwsg archive: a clean task');
@@ -339,7 +342,11 @@ function task(slug, sources = [], extra = []) {
       assert.strictEqual(dry.doc.dryRun, true);
       assert.strictEqual(dry.doc.command, 'archive');
       assert.deepStrictEqual(Object.keys(dry.doc.result), RESULT_KEYS);
-      for (const r of dry.doc.result.removes) assert.deepStrictEqual(Object.keys(r), REMOVE_KEYS);
+      for (const r of dry.doc.result.removes) {
+        assert.deepStrictEqual(Object.keys(r), REMOVE_KEYS);
+        assert.deepStrictEqual(Object.keys(r.sizes), SIZE_KEYS);
+        for (const k of SIZE_KEYS) assert.deepStrictEqual(Object.keys(r.sizes[k]), ['bytes', 'files']);
+      }
       assert.deepStrictEqual(Object.keys(dry.doc.result.keeps), ['folder', 'notes', 'memory', 'rules', 'context', 'branches']);
       assert.deepStrictEqual(Object.keys(dry.doc.result.blockers), ['dirty', 'ignored', 'detached']);
     });
@@ -350,6 +357,7 @@ function task(slug, sources = [], extra = []) {
       assert.strictEqual(r.removes[0].sha, git(api, ['rev-parse', 'feat/cart']));
       assert.ok(r.removes[0].bytes > 0 && r.removes[0].files > 0);
       assert.strictEqual(r.removes[2].bytes, 0);
+      assert.deepStrictEqual(r.removes[2].sizes, zeroSizes, 'a link: every part zero');
       assert.strictEqual(r.bytes, r.removes.reduce((n, x) => n + x.bytes, 0));
       assert.strictEqual(r.status, 'archived');
       assert.deepStrictEqual(r.previous, { status: 'open', closed: null });
@@ -572,6 +580,110 @@ function task(slug, sources = [], extra = []) {
         assert.ok(git(repo, ['rev-parse', 'feat/gone']));
       });
     }
+  }
+
+  console.log('\nwsg archive: sizes of dependencies, build output and other ignored files');
+  {
+    const repo = makeRepo();
+    // build/ tracked here: a tracked build directory is no part of any size.
+    fs.writeFileSync(path.join(repo, '.gitignore'), '.env\nnode_modules/\ndist/\n.env.local\nlogs/\n');
+    const nfd = 'pàckages';
+    for (const f of ['build/tool.js', 'packages/x/package.json', `${nfd}/y/package.json`]) {
+      fs.mkdirSync(path.dirname(path.join(repo, f)), { recursive: true });
+      fs.writeFileSync(path.join(repo, f), 't'.repeat(70));
+    }
+    git(repo, ['add', '-A']);
+    git(repo, ['commit', '-qm', 'sizes']);
+    const outside = path.join(tmp, 'big-outside');
+    fs.mkdirSync(outside, { recursive: true });
+    fs.writeFileSync(path.join(outside, 'big.bin'), Buffer.alloc(100000));
+    const ws = task('sizes', [[repo, ['--branch', 'feat/sizes']]]);
+    const wt = path.join(ws, path.basename(repo));
+    const put = (rel, n) => {
+      fs.mkdirSync(path.dirname(path.join(wt, rel)), { recursive: true });
+      fs.writeFileSync(path.join(wt, rel), 'x'.repeat(n));
+    };
+    put('node_modules/a/index.js', 100);
+    put('packages/x/node_modules/b.js', 200);
+    put(`${nfd}/y/node_modules/d.js`, 80);
+    put('dist/app.js', 300);
+    put('dist/node_modules/c.js', 400);
+    put('.env.local', 50);
+    put('logs/run.log', 60);
+    // A link to a big directory outside: the link itself counts, not what it points to.
+    fs.symlinkSync(outside, path.join(wt, 'node_modules', 'big'));
+    const link = fs.lstatSync(path.join(wt, 'node_modules', 'big')).size;
+    // The .env wsg carried from the main checkout: not in ignored (a copy), in other (size on disk).
+    const env = fs.statSync(path.join(wt, '.env')).size;
+    const want = {
+      dependencies: { bytes: 100 + 200 + 80 + link, files: 4 },
+      build: { bytes: 700, files: 2 },
+      other: { bytes: 50 + 60 + env, files: 3 },
+    };
+    const plain = A.sizeOf(wt);
+    const dry = json(['archive', 'sizes', '--dry-run']);
+    const r0 = dry.doc && dry.doc.result.removes[0];
+    it('--dry-run --json: refused for the ignored files, the plan with sizes per kind', () => {
+      assert.strictEqual(dry.code, 2, dry.all);
+      assert.deepStrictEqual(r0.sizes, want);
+    });
+    it('bytes and files as without the split, the sum of the parts below them', () => {
+      assert.strictEqual(r0.bytes, plain.bytes);
+      assert.strictEqual(r0.files, plain.files);
+      const sum = SIZE_KEYS.reduce((n, k) => n + r0.sizes[k].bytes, 0);
+      assert.ok(sum < r0.bytes, `${sum} < ${r0.bytes}`);
+      // The tracked build/tool.js and the package.json files are in the rest, not in a part.
+      assert.ok(r0.bytes - sum >= 3 * 70);
+    });
+    it('ignored and blockers.ignored as before', () => {
+      const listed = [`${nfd}/y/node_modules/`, '.env.local', 'dist/', 'logs/', 'node_modules/', 'packages/x/node_modules/'];
+      const norm = (xs) => xs.map((f) => f.normalize('NFC')).sort();
+      assert.deepStrictEqual(norm(r0.ignored), norm(listed.map((f) => path.join(wt, f))));
+      assert.deepStrictEqual(norm(dry.doc.result.blockers.ignored[0].files), norm(r0.ignored));
+    });
+    it('sizeOf without marks: as before, every part zero', () => {
+      assert.deepStrictEqual(Object.keys(plain), ['bytes', 'files', 'sizes']);
+      assert.deepStrictEqual(plain.sizes, zeroSizes);
+      assert.deepStrictEqual(A.sizeOf(wt, A.ignoredKinds(wt)).sizes, want);
+    });
+    const plan = json(['archive', 'sizes', '--dry-run', '--delete-ignored']);
+    const del = json(['archive', 'sizes', '--delete-ignored']);
+    it('--delete-ignored: the result has the sizes of the plan, counted before the removal', () => {
+      assert.strictEqual(plan.code, 0, plan.all);
+      assert.strictEqual(del.code, 0, del.all);
+      assert.deepStrictEqual(plan.doc.result.removes[0].sizes, want);
+      assert.deepStrictEqual(del.doc.result.removes[0].sizes, want);
+      assert.ok(!fs.existsSync(wt));
+      assert.ok(fs.existsSync(path.join(outside, 'big.bin')));
+    });
+
+    const gone = task('sizes-gone', [[makeRepo(), ['--branch', 'feat/sizes-gone']]]);
+    const gwt = path.join(gone, `repo${repoN}`);
+    fs.mkdirSync(path.join(gwt, 'node_modules'), { recursive: true });
+    fs.writeFileSync(path.join(gwt, 'node_modules', 'a.js'), 'x');
+    fs.rmSync(gwt, { recursive: true, force: true });
+    const g = json(['archive', 'sizes-gone', '--dry-run']);
+    it('a worktree deleted by hand: every part zero', () => {
+      assert.ok(g.doc, g.all);
+      assert.deepStrictEqual(g.doc.result.removes[0].sizes, zeroSizes);
+    });
+
+    const erepo = makeRepo();
+    const ep = task('sizes-ep', [], ['--kind', 'epic', '--title', 'Sizes']);
+    const add = wsg(['add', erepo, '--ws', ep, '--branch-template', 'sz/{slug}']);
+    assert.strictEqual(add.code, 0, add.all);
+    const t1 = task('st1', [], ['--epic', 'sizes-ep']);
+    const twt = path.join(t1, path.basename(erepo));
+    fs.mkdirSync(path.join(twt, 'build'), { recursive: true });
+    fs.writeFileSync(path.join(twt, 'build', 'out.js'), 'y'.repeat(25));
+    const e = json(['archive', 'sizes-ep', '--dry-run']);
+    it('an epic: tasks[].removes[] carry sizes too', () => {
+      assert.ok(e.doc, e.all);
+      const tr = e.doc.result.tasks.find((x) => x.task === 'st1').removes[0];
+      assert.deepStrictEqual(Object.keys(tr), REMOVE_KEYS);
+      const env = fs.statSync(path.join(twt, '.env')).size;
+      assert.deepStrictEqual(tr.sizes, { dependencies: { bytes: 0, files: 0 }, build: { bytes: 25, files: 1 }, other: { bytes: env, files: 1 } });
+    });
   }
 
   console.log('\nwsg archive: what changes between the plan and the removal');

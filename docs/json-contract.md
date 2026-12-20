@@ -317,12 +317,30 @@ applies.
 | `changed` | `false` when it was archived already: nothing written |
 | `deleteIgnored` | whether `--delete-ignored` was given |
 | `ignoredChanged` | `true` when the run is refused because its ignored files are not the ones agreed — those `--expect-ignored` names, or, during the run, those the plan listed; else `false` |
-| `removes` | what goes from the workspace itself: `[{name, mode, source, path, branch, sha, bytes, files, ignored, unpushed}]` — `source` the repository or directory, `path` the worktree or link in the workspace, `branch` and `sha` the worktree's branch and its tip (`null` for a link), `bytes` and `files` what the worktree holds (its files' apparent size and number, symlinks not followed; `0` for a link or a worktree already gone — an upper bound: copy-on-write clones free less), `ignored` the ignored files that go with it (absolute), `unpushed` the commits not on the branch's upstream, or without one not on its base (`null`: could not tell) |
+| `removes` | what goes from the workspace itself: `[{name, mode, source, path, branch, sha, bytes, files, sizes, ignored, unpushed}]` — `source` the repository or directory, `path` the worktree or link in the workspace, `branch` and `sha` the worktree's branch and its tip (`null` for a link), `bytes` and `files` what the worktree holds (its files' apparent size and number, symlinks not followed; `0` for a link or a worktree already gone — an upper bound: copy-on-write clones free less), `sizes` the part of it git ignores, by kind: `{dependencies, build, other}`, each `{bytes, files}` (see below), `ignored` the ignored files that go with it (absolute), `unpushed` the commits not on the branch's upstream, or without one not on its base (`null`: could not tell) |
 | `keeps` | `{folder, notes, memory, rules, context, branches}`: the workspace, its `notes.md` and `.claude-memory/` (`null` when there are none), its rule files (absolute), an epic's `context/` (`null` otherwise), and `branches` `[{task, name, repo, branch, sha}]` — every branch kept, the epic's tasks' included (`task` `null` for the workspace's own); `sha` is `null` for a workspace archived before (its record keeps no tip) |
 | `blockers` | `{dirty, ignored, detached}`, each `[{task, source, …}]`: `changes` (as `git status --porcelain` shows them), `files` (absolute) with `stamp` (what they hold, see remove) or `commit`; `task` the epic's task it is in, else `null`. Empty lists when nothing refuses; with `--delete-ignored` `ignored` is empty, except in an `--expect-ignored` refusal, where it is the fresh list |
 | `tasks` | an epic's tasks it takes: `[{task, workspace, status, previous, changed, removes, bytes, files}]`; a task archived on its own before is not taken (its record stays its own). `[]` for a task |
 | `bytes`, `files` | the totals of every `removes`, the tasks' included: what is freed |
 | `tasksMdUpdated` | whether a `tasks.md` block changed (planned, in a dry run) |
+
+`removes[].sizes` splits what git ignores in the worktree (`git ls-files --others --ignored
+--exclude-standard --directory`; an entry inside another listed directory goes with that directory) by
+the last segment of each listed entry's path, exact match:
+
+- `dependencies`: `node_modules`, `bower_components`, `.venv`, `venv`, `vendor`, `Pods`;
+- `build`: `dist`, `build`, `out`, `target`, `.next`, `.nuxt`, `.output`, `.turbo`, `coverage`, `__pycache__`;
+- `other`: every other ignored entry (`.env`, `logs/` and so on).
+
+Everything under a listed entry is its kind: `packages/a/node_modules/` is dependencies, a `node_modules`
+inside an ignored `dist/` is build. Tracked and untracked files are in no part, even a tracked `build/`.
+Unlike `ignored`, the parts include a `node_modules` wsg cloned and carried copies: they are size on
+disk, the same upper bound as `bytes`, counted the same way (apparent size, symlinks not followed). The
+three parts sum to at most `bytes`. All three are always there; every part is `0` for a link, a worktree
+already gone, a directory that is not wsg's worktree, or when git could not list the ignored files. The
+real run and a refusal give the values of the plan, counted before anything is removed. There are no
+totals of `sizes` per task or for the whole plan: add up `removes`. The lists may grow; a name not in
+them is `other`.
 
 Unpushed commits, a branch with no upstream, a `node_modules` wsg cloned and commits only the
 worktree's HEAD reflog has (on no branch: they become unreachable) are warnings, never refusals.
